@@ -1,4 +1,4 @@
-# NEXUS MEGA STORE V1.2.0 — UNIVERSAL EXPRESS EDITION
+# NEXUS MEGA STORE V1.2.1 — UNIVERSAL EXPRESS EDITION
 *English version: [README.en.md](README.en.md)*
 
 Magasin d'applications Docker auto-hébergé : catalogues publics réunis en un seul, installations guidées, sauvegardes chiffrées, mises à jour avec retour arrière, assistant et surveillance. Interface en français et en anglais, sur ordinateur, tablette et téléphone.

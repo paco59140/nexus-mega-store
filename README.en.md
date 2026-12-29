@@ -1,4 +1,4 @@
-# NEXUS MEGA STORE V1.2.0 — UNIVERSAL EXPRESS EDITION
+# NEXUS MEGA STORE V1.2.1 — UNIVERSAL EXPRESS EDITION
 *Version française : [README.md](README.md)*
 
 Self-hosted Docker app store: public catalogues merged into one, guided installs, encrypted backups, updates with rollback, an assistant and monitoring. French and English interface, on desktop, tablet and phone.

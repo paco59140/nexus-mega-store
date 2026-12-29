@@ -25,7 +25,7 @@ import subprocess
 import sys
 import time
 
-VERSION = "1.2.0"
+VERSION = "1.2.1"
 TAG = "NEXUS-MEGA-STORE:"
 CHAIN = "UG_FORWARD"
 CONF = "/etc/nexus-mega-store/gardien.json"

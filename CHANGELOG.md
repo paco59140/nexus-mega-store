@@ -1,4 +1,13 @@
 # Journal des versions
+## 1.2.1 « UNIVERSAL EXPRESS EDITION », 29 décembre 2026, version candidate
+### Installation depuis un magasin
+- Aucune valeur à remplir : l'agent crée la clé partagée, lisible par le backend seulement, rend au backend les dossiers créés par le magasin et trouve l'adresse du serveur.
+- Le code du premier compte est écrit dans le journal du conteneur, seulement si `NEXUS_SETUP_LOG=true`.
+- `NEXUS_ALLOWED_HOSTS=*.local` admet les noms du réseau de la maison ; tout autre nom reste refusé.
+- Modèles CasaOS, Cosmos et Runtipi refaits. Les fichiers Unraid sont retirés : Unraid installe un conteneur à la fois, NEXUS en demande trois.
+### Sans effet sur les installations existantes
+- Une clé et une adresse écrites dans `.env` restent prioritaires.
+
 ## 1.2.0 « UNIVERSAL EXPRESS EDITION », 29 décembre 2026, version candidate
 ### Nouveautés
 - 50 sources actives, lecture seulement de ce qui a changé, indice de confiance expliqué pour chaque application.

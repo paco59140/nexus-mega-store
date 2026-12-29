@@ -41,8 +41,8 @@ class Boite:
         ids = {s: f"sha256:{s}-111" for s in ("frontend", "backend", "docker-agent")}
         (src / "stub/docker.json").write_text(json.dumps({"marche": True, "conteneurs": ids, "tags": {f"nexus-mega-store/{s}:1.1.1": i for s, i in ids.items()}, "versions": {i: "1.1.1" for i in ids.values()}}))
         with zipfile.ZipFile(src / "paquet/programme.zip", "w") as z:
-            z.writestr("nexus-mega-store/docker-compose.yml", compose.replace("@V@", "1.2.0"))
-            z.writestr("nexus-mega-store/backend/nexus/__init__.py", '__version__ = "1.2.0"\n')
+            z.writestr("nexus-mega-store/docker-compose.yml", compose.replace("@V@", "1.2.1"))
+            z.writestr("nexus-mega-store/backend/nexus/__init__.py", '__version__ = "1.2.1"\n')
             z.writestr("nexus-mega-store/nouveau/dossier/f.txt", "neuf")
             for f in src.glob("nexus/scripts/*"):
                 z.writestr(f"nexus-mega-store/scripts/{f.name}", f.read_bytes())
@@ -72,7 +72,7 @@ class Boite:
         return json.loads(r[0])["version"], *map(int, r[1].split()), r[2].split(":")[1]
 
 
-AVANT, APRES = ("1.1.1", 5, 42, "1.1.1"), ("1.2.0", 6, 42, "1.2.0")
+AVANT, APRES = ("1.1.1", 5, 42, "1.1.1"), ("1.2.1", 6, 42, "1.2.1")
 
 
 @pytest.fixture

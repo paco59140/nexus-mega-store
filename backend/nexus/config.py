@@ -1,6 +1,21 @@
 import os
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
+
+
+def read_token(path: str, wait: float = 60) -> str:
+    """Clé créée par l'agent (installation depuis un magasin). L'agent peut démarrer après le backend : on l'attend un peu."""
+    end = time.monotonic() + wait
+    while True:
+        try:
+            if len(t := Path(path).read_text().strip()) >= 32:
+                return t
+        except OSError:
+            pass
+        if time.monotonic() >= end:
+            return ""
+        time.sleep(1)
 
 
 @dataclass
@@ -23,6 +38,8 @@ class Config:
     cookie_secure: bool = False
     allowed_hosts: list[str] = field(default_factory=list)
     sync_on_start: bool = False
+    # Installation depuis un magasin : le code du premier compte est écrit dans le journal du conteneur.
+    setup_log: bool = False
     # Tests : garde le travail du catalogue dans le même processus.
     inline_catalog: bool = False
     key_file: Path | None = None
@@ -31,7 +48,7 @@ class Config:
     @classmethod
     def from_env(cls) -> "Config":
         e = os.environ.get
-        token = e("NEXUS_AGENT_TOKEN", "")
+        token = e("NEXUS_AGENT_TOKEN", "") or (read_token(e("NEXUS_TOKEN_FILE", "")) if e("NEXUS_TOKEN_FILE", "") else "")
         if len(token) < 32:
             raise SystemExit("NEXUS_AGENT_TOKEN absent ou trop court (32 caractères minimum)")
         lo, _, hi = e("NEXUS_PORT_RANGE", "20000-29999").partition("-")
@@ -45,5 +62,6 @@ class Config:
             cookie_secure=e("NEXUS_COOKIE_SECURE", "false") == "true",
             allowed_hosts=[x.strip().lower() for x in e("NEXUS_ALLOWED_HOSTS", "").split(",") if x.strip()],
             key_file=Path(e("NEXUS_KEY_FILE", "")) if e("NEXUS_KEY_FILE", "") else None,
+            setup_log=e("NEXUS_SETUP_LOG", "false") == "true",
             sync_on_start=e("NEXUS_SYNC_ON_START", "false") == "true",
         )

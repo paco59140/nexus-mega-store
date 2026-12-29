@@ -2,6 +2,7 @@
 import ipaddress
 import json
 import os
+import re
 import time
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -58,7 +59,20 @@ def host_allowed(cfg: Config, header: str) -> bool:
         ipaddress.ip_address(name)
         return True
     except ValueError:
-        return name == "localhost" or name in cfg.allowed_hosts
+        # « *.local » : noms annoncés sur le réseau de la maison, qu'un serveur DNS public ne sert pas.
+        return name == "localhost" or ("*" not in name and name in cfg.allowed_hosts) or ("*.local" in cfg.allowed_hosts and bool(re.fullmatch(r"[a-z0-9-]{1,63}\.local", name)))
+
+
+def learn_host(cfg: Config, info: dict | None) -> None:
+    """Adresse du serveur donnée par l'agent quand personne ne l'a réglée. Une donnée de l'agent reste contrôlée ici."""
+    if cfg.host_ip:
+        return
+    try:
+        ip = ipaddress.IPv4Address(str((info or {}).get("host_ip") or ""))
+    except ValueError:
+        return
+    if not (ip.is_loopback or ip.is_unspecified or ip.is_multicast or ip.is_link_local):
+        cfg.host_ip = str(ip)
 
 
 def make_services(cfg: Config, agent: Agent | None = None) -> Services:
@@ -73,11 +87,16 @@ def make_services(cfg: Config, agent: Agent | None = None) -> Services:
         try:
             i = agent.get("/v1/info")
             db.set_setting("server_info", i)
+            learn_host(cfg, i)
             return i
         except AgentError:
             return db.setting("server_info")
     catalog = Catalog(db, cfg.data_dir / "sources", cfg.sources_file, server)
     auth, tasks, guard = Auth(db, cfg.data_dir), Tasks(db), Guard(cfg, db, agent)
+    if not cfg.host_ip:
+        learn_host(cfg, server())
+    if cfg.setup_log and auth.needs_setup() and auth.setup_file.exists():
+        print(f"NEXUS : code d'installation / setup code : {auth.setup_file.read_text().strip()}", flush=True)
     planner = Planner(cfg, db, agent, guard)
     installer = Installer(cfg, db, agent, guard, planner, catalog)
     backups = Backups(cfg, db, agent, installer)
@@ -86,6 +105,8 @@ def make_services(cfg: Config, agent: Agent | None = None) -> Services:
     s: Services
 
     def tick(now: float) -> None:
+        if not cfg.host_ip:
+            server()
         for r in db.all("SELECT * FROM schedules WHERE next<=?", (now,)):
             db.run("UPDATE schedules SET next=? WHERE target=?", (now + r["every_hours"] * 3600, r["target"]))
 

@@ -1,6 +1,8 @@
 import ipaddress
 import os
 import posixpath
+import secrets
+import stat
 from dataclasses import dataclass, field
 
 # Autorisations sensibles que l'administrateur peut ouvrir dans .env. Tout est fermé par défaut.
@@ -17,6 +19,36 @@ SYSTEM_DIRS = ("/bin", "/boot", "/dev", "/etc", "/lib", "/lib64", "/opt", "/over
 
 def _csv(name: str) -> list[str]:
     return [x.strip() for x in os.environ.get(name, "").split(",") if x.strip()]
+
+
+def shared_token(path: str, uid: int, gid: int) -> str:
+    """Installation depuis un magasin : personne ne remplit de clé. L'agent la crée une fois, lisible par le backend seulement."""
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o400)
+    except FileExistsError:
+        pass
+    else:
+        with os.fdopen(fd, "w") as f:
+            f.write(secrets.token_hex(32))
+    fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    with os.fdopen(fd) as f:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise SystemExit(f"{path} n'est pas un fichier ordinaire")
+        if hasattr(os, "fchown"):
+            os.fchown(fd, uid, gid)
+            os.fchmod(fd, 0o400)
+        return f.read(200).strip()
+
+
+def prepare(paths: list[str], uid: int, gid: int) -> None:
+    """Un magasin crée les dossiers au nom de root : ils sont rendus au backend. Un dossier qui a déjà un autre propriétaire n'est pas touché."""
+    for p in paths:
+        fd = os.open(p, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            if os.fstat(fd).st_uid == 0:
+                os.fchown(fd, uid, gid)
+        finally:
+            os.close(fd)
 
 
 @dataclass
@@ -37,6 +69,10 @@ class AgentConfig:
     @classmethod
     def from_env(cls) -> "AgentConfig":
         token = os.environ.get("NEXUS_AGENT_TOKEN", "")
+        ids = int(os.environ.get("NEXUS_APP_UID") or 1000), int(os.environ.get("NEXUS_APP_GID") or 1000)
+        if not token and os.environ.get("NEXUS_TOKEN_FILE"):
+            token = shared_token(os.environ["NEXUS_TOKEN_FILE"], *ids)
+        prepare(_csv("NEXUS_PREPARE"), *ids)
         if len(token) < 32:
             raise SystemExit("NEXUS_AGENT_TOKEN absent ou trop court (32 caractères minimum)")
         grants = set(_csv("NEXUS_AGENT_ALLOW"))

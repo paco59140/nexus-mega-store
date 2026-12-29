@@ -182,7 +182,7 @@ class Engine:
     def info(self) -> dict:
         v, i = self.d.get("/version"), self.d.get("/info")
         return {
-            "agent_version": __version__, "docker_version": v.get("Version"), "api_version": v.get("ApiVersion"),
+            "agent_version": __version__, "host_ip": host.local_ip(self.cfg.host_net_dir), "docker_version": v.get("Version"), "api_version": v.get("ApiVersion"),
             "os": i.get("OperatingSystem"), "vendor": _dmi("sys_vendor"), "model": _dmi("product_name"), "kernel": i.get("KernelVersion"), "arch": i.get("Architecture"),
             "cpus": i.get("NCPU"), "memory": i.get("MemTotal"), "containers": i.get("Containers"),
             "running": i.get("ContainersRunning"), "stopped": i.get("ContainersStopped"), "images": i.get("Images"),

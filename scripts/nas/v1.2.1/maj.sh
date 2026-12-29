@@ -1,5 +1,5 @@
 #!/bin/sh
-# Passage de NEXUS V1.1.1 à V1.2.0 sur le NAS. À lancer avec sudo, depuis le dossier de NEXUS : sudo sh maj-1.2.0/maj.sh
+# Passage de NEXUS V1.1.1 à V1.2.1 sur le NAS. À lancer avec sudo, depuis le dossier de NEXUS : sudo sh maj-1.2.1/maj.sh
 #   (rien)               contrôle, demande un accord, sauvegarde, met à jour, vérifie ; revient seul à la V1.1.1 en cas d'échec
 #   --controle           précontrôle seulement, sans rien modifier
 #   --reprendre          après une coupure : annule proprement ce qui était inachevé

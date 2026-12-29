@@ -72,6 +72,19 @@ def routes(net_dir: str) -> list[dict]:
     return out
 
 
+def local_ip(net_dir: str) -> str:
+    """Adresse IPv4 du serveur sur l'interface de sa route par défaut. Vide si le noyau ne la donne pas."""
+    rs = routes(net_dir)
+    main = next((r["interface"] for r in rs if r["network"] == "0.0.0.0/0"), "")
+    nets = [ipaddress.ip_network(r["network"]) for r in rs if r["interface"] == main and r["gateway"] == "0.0.0.0" and r["network"] != "0.0.0.0/0"]
+    try:
+        text = (Path(net_dir) / "fib_trie").read_text()
+    except OSError:
+        return ""
+    ips = re.findall(r"\|-- (\d+\.\d+\.\d+\.\d+)\n\s+/32 host LOCAL", text)
+    return next((ip for ip in ips if any(ipaddress.ip_address(ip) in n for n in nets)), "")
+
+
 def _cpu_times() -> tuple[int, int] | None:
     try:
         f = [int(x) for x in Path("/proc/stat").read_text().splitlines()[0].split()[1:]]
