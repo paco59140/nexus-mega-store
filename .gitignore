@@ -1,0 +1,15 @@
+.venv/
+node_modules/
+dist/
+__pycache__/
+.pytest_cache/
+.coverage
+*.db
+*.db-wal
+*.db-shm
+.env
+/data/
+/run/
+releases/
+test-results/
+playwright-report/

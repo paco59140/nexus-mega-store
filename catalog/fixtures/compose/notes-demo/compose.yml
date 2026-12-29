@@ -1,0 +1,5 @@
+services:
+  notes:
+    image: exemple/notes-demo:1.10.0
+    ports: ["3070:3000"]
+    volumes: ["./app.conf:/etc/app.conf:ro"]

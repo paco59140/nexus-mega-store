@@ -1,0 +1,119 @@
+name: nexus-mega-store
+services:
+  frontend:
+    restart: unless-stopped
+    read_only: true
+    security_opt: &id001
+    - no-new-privileges:true
+    cap_drop: &id002
+    - ALL
+    tmpfs: &id003
+    - /tmp:size=64m,mode=1777
+    labels: &id004
+      com.nexus.core: 'true'
+    logging: &id005
+      driver: json-file
+      options:
+        max-size: 5m
+        max-file: '3'
+    container_name: nexus-frontend
+    image: docker.io/pecque/nexus-mega-store-frontend:1.2.0
+    ports:
+    - 0.0.0.0:${NEXUS_PORT:-13400}:8080
+    networks:
+    - edge
+    depends_on:
+      backend:
+        condition: service_healthy
+    mem_limit: 96m
+  backend:
+    restart: unless-stopped
+    read_only: true
+    security_opt: *id001
+    cap_drop: *id002
+    tmpfs: *id003
+    labels: *id004
+    logging: *id005
+    container_name: nexus-backend
+    image: docker.io/pecque/nexus-mega-store-backend:1.2.0
+    user: 1000:1000
+    environment:
+      NEXUS_AGENT_TOKEN: REMPLACER-PAR-64-CARACTERES-AU-HASARD
+      NEXUS_HOST_IP: ADRESSE-DU-SERVEUR
+      NEXUS_PUBLIC_PORT: ${NEXUS_PORT:-13400}
+      NEXUS_APP_BIND_IP: ${NEXUS_APP_BIND_IP:-}
+      NEXUS_APPS_ROOT: /nexus-mega-store/apps
+      NEXUS_APP_UID: 1000
+      NEXUS_APP_GID: 1000
+      NEXUS_SUBNET_POOL: ${NEXUS_SUBNET_POOL:-10.213.0.0/16}
+      NEXUS_PORT_RANGE: ${NEXUS_PORT_RANGE:-20000-29999}
+      NEXUS_RESERVED_PORTS: ${NEXUS_RESERVED_PORTS:-}
+      NEXUS_OLLAMA_URL: ${NEXUS_OLLAMA_URL:-}
+      NEXUS_ALLOWED_HOSTS: ${NEXUS_ALLOWED_HOSTS:-}
+      NEXUS_COOKIE_SECURE: ${NEXUS_COOKIE_SECURE:-false}
+      NEXUS_SYNC_ON_START: ${NEXUS_SYNC_ON_START:-true}
+      TZ: ${TZ:-Europe/Paris}
+      HOME: /tmp
+    volumes:
+    - /nexus-mega-store/data/nexus:/data
+    - /nexus-mega-store/data/copies:/copies
+    networks:
+    - edge
+    - agent
+    extra_hosts:
+    - host.docker.internal:host-gateway
+    depends_on:
+      docker-agent:
+        condition: service_healthy
+    mem_limit: 768m
+    stop_grace_period: 20s
+  docker-agent:
+    restart: unless-stopped
+    read_only: true
+    security_opt: *id001
+    cap_drop: *id002
+    tmpfs: *id003
+    labels: *id004
+    logging: *id005
+    container_name: nexus-docker-agent
+    image: docker.io/pecque/nexus-mega-store-docker-agent:1.2.0
+    user: 0:0
+    cap_add:
+    - CHOWN
+    - DAC_OVERRIDE
+    - FOWNER
+    environment:
+      NEXUS_AGENT_TOKEN: REMPLACER-PAR-64-CARACTERES-AU-HASARD
+      NEXUS_APPS_ROOT: /nexus-mega-store/apps
+      NEXUS_AGENT_ALLOW: ${NEXUS_AGENT_ALLOW:-}
+      NEXUS_AGENT_BIND_ROOTS: ${NEXUS_AGENT_BIND_ROOTS:-}
+      NEXUS_AGENT_REGISTRIES: ${NEXUS_AGENT_REGISTRIES:-}
+      NEXUS_PROTECTED_CONTAINERS: ${NEXUS_PROTECTED_CONTAINERS:-}
+      NEXUS_SUBNET_POOL: ${NEXUS_SUBNET_POOL:-10.213.0.0/16}
+      NEXUS_TRIVY_IMAGE: ${NEXUS_TRIVY_IMAGE:-}
+      TZ: ${TZ:-Europe/Paris}
+    volumes:
+    - /var/run/docker.sock:/var/run/docker.sock
+    - /nexus-mega-store/apps:/nexus-mega-store/apps
+    - /nexus-mega-store/data/agent:/state
+    - /nexus-mega-store/data/gardien:/guard:ro
+    - /proc/1/net:/host/net:ro
+    networks:
+    - agent
+    mem_limit: 256m
+networks:
+  edge:
+    name: nexus-core-edge
+    labels:
+      com.nexus.core: 'true'
+    ipam:
+      config:
+      - subnet: ${NEXUS_EDGE_SUBNET:-10.212.250.0/28}
+  agent:
+    name: nexus-core-agent
+    internal: true
+    labels:
+      com.nexus.core: 'true'
+    ipam:
+      config:
+      - subnet: ${NEXUS_AGENT_SUBNET:-10.212.250.16/28}

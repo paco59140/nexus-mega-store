@@ -1,0 +1,32 @@
+import { useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
+import { api, useApi, type Any } from "../api";
+import { t } from "../prefs";
+import { Btn, Card, Field, Note, Page, Risk, Tabs, toast, useCan } from "../ui";
+
+const lines = (s: string) => s.split("\n").map((x) => x.trim()).filter(Boolean);
+
+export function Import() {
+  const pre = (useLocation().state as Any)?.yaml ?? "", can = useCan(), nav = useNavigate(), meta = useApi("/catalog/meta");
+  const [kind, setKind] = useState("compose"), [name, setName] = useState(""), [yaml, setYaml] = useState<string>(pre), [res, setRes] = useState<Any>(null);
+  const [img, setImg] = useState({ image: "", ports: "", volumes: "", env: "" }), [git, setGit] = useState({ url: "", ref: "", format: "compose" }), [file, setFile] = useState<File | null>(null), [json, setJson] = useState("");
+  const open = (r: Any) => r.app_id && r.template_id ? nav(`/store/${r.app_id}/install/${r.template_id}`) : (toast(t("Import terminé")), nav("/store?category=nexus"));
+  const formats = meta.data?.formats ?? [], Fmt = ({ v, on }: { v: string; on: (x: string) => void }) => <Field label={t("Format")}><select value={v} onChange={(e) => on(e.target.value)}>{formats.map((f: Any) => <option key={f.id} value={f.id}>{f.label}</option>)}</select></Field>;
+  return <Page title={t("Importer une application")} intro={t("Le contenu est analysé et contrôlé avant de pouvoir être installé.")}>
+    <Tabs label={t("Type d'import")} value={kind} onChange={(v) => { setKind(v); setRes(null); }} items={[{ id: "compose", label: "Docker Compose" }, { id: "image", label: t("Image Docker") }, ...(can("admin") ? [{ id: "git", label: t("Dépôt Git") }, { id: "archive", label: t("Archive") }] : []), { id: "manifest", label: t("Manifeste NEXUS") }]} />
+    <Card>
+      {(kind === "compose" || kind === "image") && <Field label={t("Nom de l'application")}><input value={name} maxLength={80} onChange={(e) => setName(e.target.value)} /></Field>}
+      {kind === "compose" && <><Field label={t("Fichier Compose")}><textarea rows={16} spellCheck={false} value={yaml} onChange={(e) => { setYaml(e.target.value); setRes(null); }} placeholder={"services:\n  web:\n    image: exemple/app:1.0\n    ports: [\"8080:80\"]"} /></Field>
+        <div className="row"><Btn disabled={!yaml.trim()} run={async () => setRes(await api("POST", "/import/analyse", { name: name || "application", yaml }))}>{t("Analyser")}</Btn><Btn kind="primary" disabled={!name.trim() || !yaml.trim()} run={async () => open(await api("POST", "/import/compose", { name, yaml }))}>{t("Importer et préparer l'installation")}</Btn></div>
+        {res && <div className="stack"><Risk level={res.risk.level} />{res.manifest.missing.map((x: string) => <Note key={x} kind="error">{x}</Note>)}{res.risk.findings.map((f: Any, i: number) => <Note key={i} kind="warn">{f.service} : {f.text}</Note>)}{res.manifest.notes.map((x: string) => <Note key={x}>{x}</Note>)}{!res.manifest.missing.length && <Note kind="ok">{t("Fichier lisible : {n} service(s), {v} variable(s).", { n: res.manifest.services.length, v: res.manifest.variables.length })}</Note>}</div>}</>}
+      {kind === "image" && <><Note>{t("Une image ne décrit pas une application. Indiquez ses ports et ses dossiers d'après sa documentation officielle.")}</Note>
+        <Field label={t("Image")}><input placeholder="ghcr.io/exemple/app:1.0" spellCheck={false} value={img.image} onChange={(e) => setImg({ ...img, image: e.target.value.trim() })} /></Field>
+        <div className="form"><Field label={t("Ports, un par ligne")}><textarea rows={3} placeholder="8080:80" value={img.ports} onChange={(e) => setImg({ ...img, ports: e.target.value })} /></Field><Field label={t("Dossiers, un par ligne")}><textarea rows={3} placeholder="./data:/data" value={img.volumes} onChange={(e) => setImg({ ...img, volumes: e.target.value })} /></Field><Field label={t("Variables, une par ligne")}><textarea rows={3} placeholder="NOM=valeur" value={img.env} onChange={(e) => setImg({ ...img, env: e.target.value })} /></Field></div>
+        <div><Btn kind="primary" disabled={!name.trim() || !img.image} run={async () => open(await api("POST", "/import/image", { name, image: img.image, ports: lines(img.ports), volumes: lines(img.volumes), environment: Object.fromEntries(lines(img.env).map((l) => { const i = l.indexOf("="); return i < 0 ? [l, ""] : [l.slice(0, i), l.slice(i + 1)]; })) }))}>{t("Importer et préparer l'installation")}</Btn></div></>}
+      {kind === "git" && <><p>{t("Le dépôt devient une source du catalogue. Il doit être public et accessible en https.")}</p><div className="form"><Field label={t("Adresse du dépôt")}><input type="url" placeholder="https://github.com/exemple/depot" value={git.url} onChange={(e) => setGit({ ...git, url: e.target.value.trim() })} /></Field><Field label={t("Branche ou étiquette")} help={t("Vide : branche principale.")}><input value={git.ref} onChange={(e) => setGit({ ...git, ref: e.target.value.trim() })} /></Field><Fmt v={git.format} on={(format) => setGit({ ...git, format })} /></div>
+        <div><Btn kind="primary" disabled={!git.url} run={async () => { const s = await api("POST", "/sources", { name: git.url.split("/").slice(-2).join(" ").replace(/\.git$/, ""), ...git }); nav(`/tasks/${(await api("POST", "/sources/sync", { sources: [s.id] })).task}`); }}>{t("Ajouter et synchroniser")}</Btn></div></>}
+      {kind === "archive" && <><div className="form"><Field label={t("Archive .zip ou .tar.gz, 5 Mo au plus")}><input type="file" accept=".zip,.tar,.tgz,.gz" onChange={(e) => setFile(e.target.files?.[0] ?? null)} /></Field><Fmt v={git.format} on={(format) => setGit({ ...git, format })} /></div>
+        <div><Btn kind="primary" disabled={!file} run={async () => { const f = new FormData(); f.append("file", file!); open(await api("POST", `/import/archive?format=${git.format}`, f)); }}>{t("Importer")}</Btn></div></>}
+      {kind === "manifest" && <><Field label={t("Manifeste NEXUS (JSON)")} help={t("Schéma : catalog/schemas/nexus-manifest.schema.json")}><textarea rows={14} spellCheck={false} value={json} onChange={(e) => setJson(e.target.value)} /></Field><div><Btn kind="primary" disabled={!json.trim()} run={async () => { let b: unknown; try { b = JSON.parse(json); } catch { throw new Error(t("JSON invalide.")); } open(await api("POST", "/import/manifest", b)); }}>{t("Importer")}</Btn></div></>}
+    </Card></Page>;
+}

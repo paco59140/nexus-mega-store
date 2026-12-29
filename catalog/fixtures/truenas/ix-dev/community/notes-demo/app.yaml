@@ -1,0 +1,7 @@
+name: notes-demo
+title: Notes Demo
+app_version: 1.2.0
+description: Notes de démonstration.
+categories: [productivity]
+home: https://notes-demo.example.org
+sources: [https://github.com/exemple/notes-demo]

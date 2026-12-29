@@ -1,0 +1,3 @@
+additionalProperties:
+  formFields:
+    - {envKey: PANEL_APP_PORT_HTTP, default: 3060, labelEn: Port, type: number, required: true}

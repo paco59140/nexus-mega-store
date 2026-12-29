@@ -1,0 +1,4 @@
+{"version":"3","templates":[
+{"id":1,"type":1,"title":"Notes Demo","name":"notes-demo","description":"Notes","categories":["Productivity"],"platform":"linux","image":"exemple/notes-demo:1.10.0","ports":["3030:3000/tcp"],"volumes":[{"container":"/data","bind":"/portainer/Files/AppData/Config/notes/store"}],"env":[{"name":"MODE","label":"Mode","select":[{"text":"A","value":"a","default":true},{"text":"B","value":"b"}]}]},
+{"id":2,"type":3,"title":"Pile Demo","name":"pile-demo","description":"Pile","categories":["Dev"],"platform":"linux","repository":{"url":"https://github.com/exemple/stacks","stackfile":"notes/docker-compose.yml"}},
+{"id":3,"type":2,"title":"Swarm","description":"ignoré","categories":[],"repository":{}}]}

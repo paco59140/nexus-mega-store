@@ -1,0 +1,16 @@
+name: notes-demo
+services:
+  notes:
+    image: exemple/notes-demo:1.10.0
+    environment: {PUID: $PUID, TZ: $TZ}
+    ports: [{target: 3000, published: "3010", protocol: tcp}]
+    volumes:
+      - {type: bind, source: /DATA/AppData/$AppID/data, target: /data}
+      - {type: bind, source: /DATA/Documents, target: /documents}
+x-casaos:
+  main: notes
+  port_map: "3010"
+  architectures: [amd64]
+  category: Productivity
+  title: {en_us: Notes Demo}
+  description: {en_us: Take notes., fr_fr: Prenez des notes.}

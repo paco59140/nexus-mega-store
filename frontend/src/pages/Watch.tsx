@@ -1,0 +1,48 @@
+import { useState } from "react";
+import { Link } from "react-router-dom";
+import { useApi, type Any } from "../api";
+import { bytes, date, num, t } from "../prefs";
+import { Btn, Card, Dialog, Line, Load, Meter, NAS_TABS, Note, Page, Risk, Stat, Table, Tabs, Tag, useCan, useStatus, useTask } from "../ui";
+import { Shield } from "./Centre";
+
+const CONF: Record<string, [string, string]> = { good: ["ok", "Bonne"], partial: ["warn", "Partielle"], none: ["error", "Aucune"] };
+const SEV = ["CRITICAL", "HIGH", "MEDIUM", "LOW"];
+
+/** « Aucune connue » n'est affiché que si l'analyse a vraiment lu des paquets. */
+function ScanResult({ s, open }: { s: Any; open: () => void }) {
+  if (!s) return <>{t("Pas encore analysée : rien ne permet de dire si elle est sûre.")}</>;
+  if (s.confidence === "none") return <>{t("Analyse sans résultat exploitable : aucun paquet reconnu.")}</>;
+  const names: Record<string, string> = { CRITICAL: t("critiques"), HIGH: t("élevées"), MEDIUM: t("moyennes"), LOW: t("faibles") }, l = SEV.filter((k) => s.counts[k]);
+  return l.length ? <><button className="link" onClick={open}>{l.map((k) => `${s.counts[k]} ${names[k]}`).join(", ")}</button>{s.fixable != null && <><br /><small>{t("{n} corrigée(s) dans une version plus récente", { n: s.fixable })}</small></>}</> : <>{t("aucune connue de cette base")}</>;
+}
+
+const WHY = () => [t("Mode privilégié, réseau du serveur ou périphériques non autorisés par l'administrateur."), t("Dossier du système, racine du serveur, dossier de Docker ou dossier d'une autre application."), t("Disques bruts, mémoire du serveur et droits qui permettent de sortir du conteneur : jamais accordés."), t("Port, réseau ou nom déjà utilisé par un autre service."), t("Conteneur, réseau ou volume qui n'appartient pas à NEXUS.")];
+function Events({ l, none }: { l: Any[]; none: string }) {
+  return l.length ? <Table caption={t("Événements")} head={[t("Date"), t("Action"), t("Détail")]}>{l.slice(0, 12).map((x) => <tr key={x.id}><td>{date(x.at)}</td><td>{x.action}<br /><small>{x.user}</small></td><td className="wrap">{x.target} <small>{x.detail}</small></td></tr>)}</Table> : <p className="empty">{none}</p>;
+}
+
+export function Security() {
+  const q = useApi("/security"), can = useCan(), ev = useApi(can("operator") ? "/security/events" : null, 30000), st = useStatus(), task = useTask(), [open, setOpen] = useState<Any>(null);
+  const GR: Record<string, string> = { host_network: "réseau Host", devices: "périphériques", capabilities: "capacités Linux", docker_socket: "socket Docker", privileged: "mode privilégié", security_opt: "options de sécurité", registry: "registres inhabituels" };
+  return <Page title={t("Sécurité")} intro={t("Signaux relevés dans les applications installées. L'absence d'alerte ne prouve pas l'absence de vulnérabilité.")}><Load q={q}>{(d) => { const grave = d.alerts.filter((a: Any) => ["high", "critical"].includes(a.level)).length; return <>
+    <div className="stats"><Stat label={t("Alertes graves")} value={grave} hint={grave ? undefined : t("rien à traiter")} /><Stat label={t("Gardien du pare-feu")} value={st?.guard ? (st.guard.active ? t("Actif") : t("Inactif")) : "–"} to="/networks" /><Stat label={t("Coffre des secrets")} value={d.vault.ok ? t("Lisible") : t("Clé incorrecte")} hint={d.vault.recovery ? t("phrase de récupération définie") : t("sans phrase de récupération")} to="/backups" /><Stat label={t("Tentatives refusées")} value={ev.data?.refused_week ?? "–"} hint={t("sur sept jours")} /></div>
+    {!d.vault.ok && <Note kind="error">{t("La clé de chiffrement ne correspond pas à cette base. Restaurez-la avec votre phrase de récupération, dans Sauvegardes.")}</Note>}
+    <Shield />
+    <Card title={t("Alertes")}>{d.alerts.length ? <ul className="plain">{d.alerts.map((a: Any, i: number) => <li key={i}><Risk level={a.level} /><span>{a.install ? <Link to={`/apps/${a.install}`}>{a.name}</Link> : <code>{a.name}</code>} : {a.text}</span></li>)}</ul> : <Note kind="ok">{t("Aucun signal dans les applications gérées par NEXUS.")}</Note>}</Card>
+    <Card title={t("Analyse des images")}>{!d.scanner && <Note kind="warn">{t("Le scanner Trivy est désactivé (NEXUS_TRIVY_IMAGE).")}</Note>}{d.images.length ? <Table caption={t("Analyse des images")} head={[t("Image"), t("Dernière analyse"), t("Vulnérabilités connues"), t("Confiance"), ""]}>{d.images.map((im: string) => { const x = d.scans.find((y: Any) => y.image === im); return <tr key={im}><td className="wrap"><code>{im}</code></td><td>{x ? date(x.at) : t("jamais")}</td><td><ScanResult s={x} open={() => setOpen(x)} /></td><td>{x ? <><Tag kind={CONF[x.confidence]?.[0]}>{t(CONF[x.confidence]?.[1] ?? "Inconnue")}</Tag><br /><small>{x.db_updated ? t("base du {d}", { d: date(Date.parse(x.db_updated) / 1000) }) : t("date de la base inconnue")}</small></> : "–"}</td><td>{can("operator") && d.scanner && <Btn kind="small" run={() => task("POST", "/security/scan", { image: im })}>{t("Analyser")}</Btn>}</td></tr>; })}</Table> : <p className="empty">{t("Installez une application pour analyser ses images.")}</p>}</Card>
+    <div className="grid two"><Card title={t("Politique du serveur")}><dl><dt>{t("Autorisations ouvertes")}</dt><dd>{d.grants.map((g: string) => t(GR[g])).join(", ") || t("aucune, réglage le plus strict")}</dd><dt>{t("Dossiers autorisés")}</dt><dd>{d.bind_roots.join(", ") || t("aucun")}</dd><dt>{t("Connexion chiffrée")}</dt><dd>{d.cookie_secure ? t("exigée") : t("non exigée : réseau local uniquement")}</dd></dl></Card>
+      <Card title={t("Conteneurs externes sensibles")}>{d.external.length ? <ul className="plain">{d.external.map((e: Any) => <li key={e.name}><Tag kind="warn">{e.name}</Tag><span>{t("accès au socket Docker")}</span></li>)}</ul> : <p className="empty">{t("Aucun conteneur externe n'accède au socket Docker.")}</p>}</Card></div>
+    <Card title={t("Pourquoi une installation peut être refusée")}><p>{t("Ces règles sont appliquées par le serveur, sans exception et sans bouton pour les désactiver.")}</p><ul className="steps">{WHY().map((x) => <li key={x}>{x}</li>)}</ul></Card>
+    {can("operator") && <div className="grid two"><Card title={t("Tentatives refusées")}><Load q={ev}>{(e) => <Events l={e.refused} none={t("Aucun refus enregistré.")} />}</Load></Card><Card title={t("Dernières opérations sensibles")} actions={<Link to="/activity">{t("Tout voir")}</Link>}><Load q={ev}>{(e) => <Events l={e.sensitive} none={t("Aucune opération sensible enregistrée.")} />}</Load></Card></div>}</>; }}</Load>
+    {open && <Dialog wide title={open.image} onClose={() => setOpen(null)}><p className="muted">{t("Vulnérabilités élevées et critiques, 100 au plus.")} {open.os && t("Système : {o}", { o: open.os })}{open.eol && ` · ${t("système en fin de vie, plus corrigé")}`}</p><Table caption={t("Vulnérabilités connues")} head={[t("Identifiant"), t("Gravité"), t("Paquet"), t("Corrigée dans")]}>{open.top.map((v: Any, i: number) => <tr key={i}><td>{v.id}<br /><small>{v.title}</small></td><td><Risk level={v.severity.toLowerCase()} /></td><td>{v.package} {v.installed}</td><td>{v.fixed || t("pas de correctif")}</td></tr>)}</Table></Dialog>}</Page>;
+}
+
+export function Monitoring() {
+  const q = useApi("/monitoring", 30000), [sel, setSel] = useState("@host"), [hours, setHours] = useState("3"), h = useApi(`/monitoring/history?name=${encodeURIComponent(sel)}&hours=${hours}`, 30000);
+  return <Page title={t("Surveillance")} intro={t("Un relevé toutes les 30 secondes, conservé 24 heures.")} sub={NAS_TABS()}><Load q={q}>{(d) => <>
+    {d.error && <Note kind="error">{d.error}</Note>}
+    <Card title={sel === "@host" ? t("Serveur") : sel} actions={<div className="row"><select style={{ width: "auto", maxWidth: 260 }} aria-label={t("Élément surveillé")} value={sel} onChange={(e) => setSel(e.target.value)}><option value="@host">{t("Serveur")}</option>{d.containers.map((c: Any) => <option key={c.name}>{c.name}</option>)}</select><Tabs label={t("Période")} value={hours} onChange={setHours} items={[{ id: "1", label: "1 h" }, { id: "3", label: "3 h" }, { id: "24", label: "24 h" }]} /></div>}>
+      <Load q={h}>{(r) => <div className="grid two"><Line label={t("Processeur")} points={r.map((x: Any) => ({ at: x.at, v: x.cpu }))} format={(v) => `${num(v, 1)} %`} /><Line label={t("Mémoire")} points={r.map((x: Any) => ({ at: x.at, v: x.memory }))} format={bytes} />{<><Line label={t("Réseau reçu")} points={r.map((x: Any) => ({ at: x.at, v: x.rx }))} format={(v) => `${bytes(v)}/s`} /><Line label={t("Réseau envoyé")} points={r.map((x: Any) => ({ at: x.at, v: x.tx }))} format={(v) => `${bytes(v)}/s`} /></>}</div>}</Load></Card>
+    <div className="grid two"><Card title={t("Conteneurs actifs")}>{d.containers.length ? d.containers.map((c: Any) => <Meter key={c.name} label={c.name} value={c.memory} max={c.memory_limit} text={`${bytes(c.memory)} · ${c.cpu == null ? "–" : `${num(c.cpu, 1)} % CPU`}`} />) : <p className="empty">{t("Aucun relevé pour le moment.")}</p>}</Card>
+      <Card title={t("Disponibilité sur 24 heures")}>{d.checks.length ? <Table caption={t("Disponibilité sur 24 heures")} head={[t("Application"), t("Maintenant"), t("Réussite"), t("Réponse moyenne")]}>{d.checks.map((c: Any) => <tr key={c.install_id}><td><Link to={`/apps/${c.install_id}`}>{c.name}</Link></td><td><Tag kind={c.ok ? "ok" : "error"}>{c.ok ? t("Répond") : t("Ne répond pas")}</Tag>{!c.ok && <><br /><small>{c.error}</small></>}</td><td>{num((c.up / c.total) * 100, 1)} %</td><td>{c.ms == null ? "–" : `${num(c.ms)} ms`}</td></tr>)}</Table> : <p className="empty">{t("Les applications avec une interface web apparaîtront ici.")}</p>}</Card></div></>}</Load></Page>;
+}

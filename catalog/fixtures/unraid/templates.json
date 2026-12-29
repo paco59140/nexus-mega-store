@@ -1,0 +1,10 @@
+{"apps": 6, "applist": [
+ {"Name": "notes-demo", "Repository": "exemple/notes-demo:1.2", "TemplatePath": "/tmp/GitHub/AppFeed/exemple/notes-demo.xml", "Overview": "Prise de notes de d&eacute;monstration [b]gras[/b]", "Project": "https://github.com/exemple/notes-demo", "Icon": "https://example.org/i.png", "Network": "bridge", "Privileged": "false", "WebUI": "http://[IP]:[PORT:3000]/accueil", "ExtraParams": "--restart unless-stopped --shm-size=64m", "CategoryList": ["Productivity"], "downloads": 1200, "LastUpdate": 1766000000,
+  "Config": [{"value": "8111", "@attributes": {"Name": "WebUI", "Type": "Port", "Target": "3000", "Mode": "tcp", "Required": "true"}}, {"value": "/mnt/user/appdata/notes-demo", "@attributes": {"Type": "Path", "Target": "/data", "Mode": "rw", "Required": "true"}}, {"value": "/mnt/user/documents", "@attributes": {"Type": "Path", "Target": "/documents", "Mode": "ro"}},
+   {"value": "", "@attributes": {"Name": "Mot de passe", "Type": "Variable", "Target": "ADMIN_PASSWORD", "Mask": "true", "Required": "true"}}, {"value": "", "@attributes": {"Type": "Variable", "Target": "FACULTATIF", "Required": "false"}}, {"value": "99", "@attributes": {"Type": "Variable", "Target": "PUID"}}]},
+ {"Name": "pile-web", "Repository": "exemple/pile-web", "TemplatePath": "/tmp/GitHub/AppFeed/pile/web.xml", "Project": "https://github.com/exemple/pile", "Config": []},
+ {"Name": "pile-redis", "Repository": "redis:8", "TemplatePath": "/tmp/GitHub/AppFeed/pile/redis.xml", "Project": "https://github.com/exemple/pile", "Config": []},
+ {"Name": "besoin", "Repository": "exemple/besoin", "TemplatePath": "/tmp/GitHub/AppFeed/besoin.xml", "Requires": "PostgreSQL must be installed first", "ExtraParams": "--volumes-from autre", "Config": []},
+ {"Name": "greffon", "Plugin": true, "Repository": "https://example.org/x.plg"},
+ {"Name": "interdit", "Repository": "exemple/interdit", "Blacklist": true}
+]}

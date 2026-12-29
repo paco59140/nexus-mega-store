@@ -1,0 +1,11 @@
+# software/nexus-mega-store.yml : à envoyer seulement quatre mois après la première version publique, avec une licence libre.
+name: NEXUS MEGA STORE
+website_url: https://github.com/paco59140/nexus-mega-store
+source_code_url: https://github.com/paco59140/nexus-mega-store
+description: Docker app store merging public catalogues, with guided installs, encrypted backups and updates with rollback.
+licenses:
+  - AGPL-3.0
+platforms:
+  - Docker
+tags:
+  - Self-hosting Solutions

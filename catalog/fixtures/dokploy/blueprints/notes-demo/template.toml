@@ -1,0 +1,19 @@
+[variables]
+main_domain = "${domain}"
+db_password = "${password:24}"
+
+[config.env]
+DB_PASSWORD = "${db_password}"
+APP_KEY = "${base64:32}"
+
+[[config.domains]]
+serviceName = "notes"
+port = 3000
+host = "${main_domain}"
+
+[[config.mounts]]
+filePath = "conf/app.conf"
+content = """
+password=${db_password}
+chemin=$uri
+"""

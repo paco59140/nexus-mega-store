@@ -1,0 +1,6 @@
+services:
+  notes:
+    image: exemple/notes-demo:1.10.0
+    environment: ["DB_PASSWORD=${DB_PASSWORD}", "KEY=${APP_KEY}"]
+    volumes: ["../files/conf:/etc/notes", "data:/data"]
+volumes: {data: {}}

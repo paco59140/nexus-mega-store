@@ -1,0 +1,7 @@
+# Ajouté à docker-compose.yml par scripts/https.sh (COMPOSE_FILE dans .env). HTTP reste disponible.
+services:
+  frontend:
+    ports: ["${NEXUS_BIND_IP:?}:${NEXUS_HTTPS_PORT:-13443}:8443"]
+    volumes:
+      - ./deployment/https/nginx.conf:/etc/nginx/conf.d/https.conf:ro
+      - ./data/https:/https:ro

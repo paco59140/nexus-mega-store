@@ -1,0 +1,8 @@
+version: "3.7"
+services:
+  app_proxy:
+    environment: {APP_HOST: notes-demo_web_1, APP_PORT: 3000}
+  web:
+    image: exemple/notes-demo:1.10.0@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    environment: {SECRET: "${APP_SEED}", LOGIN: "${APP_PASSWORD}"}
+    volumes: ["${APP_DATA_DIR}/data/conf.ini:/etc/notes/conf.ini", "${APP_DATA_DIR}/data/store:/data"]

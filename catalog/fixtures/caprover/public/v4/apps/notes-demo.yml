@@ -1,0 +1,17 @@
+captainVersion: 4
+services:
+  $$cap_appname:
+    image: exemple/notes-demo:$$cap_version
+    volumes: ["$$cap_appname-data:/data"]
+    environment: {KEY: $$cap_key, DB: "srv-captain--$$cap_appname-db"}
+    caproverExtra: {containerHttpPort: "3000"}
+  $$cap_appname-db:
+    image: postgres:17
+    environment: {POSTGRES_PASSWORD: $$cap_key}
+    caproverExtra: {notExposeAsWebApp: "true"}
+caproverOneClickApp:
+  displayName: Notes Demo
+  description: Notes
+  variables:
+    - {id: $$cap_version, label: Version, defaultValue: "1.10.0"}
+    - {id: $$cap_key, label: Clé, defaultValue: $$cap_gen_random_hex(20)}

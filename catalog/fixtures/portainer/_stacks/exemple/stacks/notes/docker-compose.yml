@@ -1,0 +1,4 @@
+services:
+  pile:
+    image: exemple/pile:3
+    ports: ["3040:80"]

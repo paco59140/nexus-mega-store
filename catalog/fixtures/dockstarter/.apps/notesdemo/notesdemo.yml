@@ -1,0 +1,10 @@
+services:
+  notesdemo<__instance>:
+    container_name: ${NOTESDEMO<__INSTANCE>__CONTAINER_NAME?}
+    env_file: .env.app.notesdemo<__instance>
+    environment:
+      - PUID=${PUID?}
+    restart: ${NOTESDEMO<__INSTANCE>__RESTART?}
+    volumes:
+      - /etc/localtime:/etc/localtime:ro
+      - ${DOCKER_VOLUME_CONFIG?}/notesdemo<__instance>:/config

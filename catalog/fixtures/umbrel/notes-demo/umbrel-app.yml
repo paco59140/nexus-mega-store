@@ -1,0 +1,10 @@
+manifestVersion: 1
+id: notes-demo
+name: Notes Demo
+category: files
+version: "1.10.0"
+port: 3020
+description: Take notes.
+developer: Exemple
+repo: https://github.com/exemple/notes-demo
+dependencies: []

@@ -1,0 +1,6 @@
+services:
+  notesdemo<__instance>:
+    labels:
+      com.dockstarter.appinfo.deprecated: "false"
+      com.dockstarter.appinfo.description: "Notes"
+      com.dockstarter.appinfo.nicename: "Notes Demo"

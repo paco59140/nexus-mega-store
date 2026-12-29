@@ -1,0 +1,1 @@
+{"key":"notes-demo","name":"Notes Demo","services":[{"name":"notes","image":"exemple/notes-demo:1.10.0","ports":[{"container":3000,"host":3080}]}],"web":{"service":"notes","port":3000}}

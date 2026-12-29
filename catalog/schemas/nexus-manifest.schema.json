@@ -1,0 +1,676 @@
+{
+ "$defs": {
+  "FileSpec": {
+   "additionalProperties": false,
+   "properties": {
+    "path": {
+     "title": "Path",
+     "type": "string"
+    },
+    "content": {
+     "title": "Content",
+     "type": "string"
+    },
+    "mode": {
+     "default": 420,
+     "title": "Mode",
+     "type": "integer"
+    },
+    "interpolate": {
+     "default": false,
+     "title": "Interpolate",
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "path",
+    "content"
+   ],
+   "title": "FileSpec",
+   "type": "object"
+  },
+  "Health": {
+   "additionalProperties": false,
+   "properties": {
+    "test": {
+     "items": {
+      "type": "string"
+     },
+     "title": "Test",
+     "type": "array"
+    },
+    "interval": {
+     "default": 30,
+     "title": "Interval",
+     "type": "number"
+    },
+    "timeout": {
+     "default": 30,
+     "title": "Timeout",
+     "type": "number"
+    },
+    "retries": {
+     "default": 3,
+     "title": "Retries",
+     "type": "integer"
+    },
+    "start_period": {
+     "default": 0,
+     "title": "Start Period",
+     "type": "number"
+    }
+   },
+   "required": [
+    "test"
+   ],
+   "title": "Health",
+   "type": "object"
+  },
+  "MountSpec": {
+   "additionalProperties": false,
+   "properties": {
+    "kind": {
+     "enum": [
+      "app",
+      "volume",
+      "host",
+      "tmpfs"
+     ],
+     "title": "Kind",
+     "type": "string"
+    },
+    "source": {
+     "default": "",
+     "title": "Source",
+     "type": "string"
+    },
+    "target": {
+     "pattern": "^/",
+     "title": "Target",
+     "type": "string"
+    },
+    "read_only": {
+     "default": false,
+     "title": "Read Only",
+     "type": "boolean"
+    },
+    "user_path": {
+     "default": "",
+     "title": "User Path",
+     "type": "string"
+    }
+   },
+   "required": [
+    "kind",
+    "target"
+   ],
+   "title": "MountSpec",
+   "type": "object"
+  },
+  "PortSpec": {
+   "additionalProperties": false,
+   "properties": {
+    "container": {
+     "maximum": 65535,
+     "minimum": 1,
+     "title": "Container",
+     "type": "integer"
+    },
+    "host": {
+     "anyOf": [
+      {
+       "maximum": 65535,
+       "minimum": 1,
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Host"
+    },
+    "protocol": {
+     "default": "tcp",
+     "enum": [
+      "tcp",
+      "udp"
+     ],
+     "title": "Protocol",
+     "type": "string"
+    },
+    "description": {
+     "default": "",
+     "title": "Description",
+     "type": "string"
+    }
+   },
+   "required": [
+    "container"
+   ],
+   "title": "PortSpec",
+   "type": "object"
+  },
+  "ServiceSpec": {
+   "additionalProperties": false,
+   "properties": {
+    "name": {
+     "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$",
+     "title": "Name",
+     "type": "string"
+    },
+    "image": {
+     "title": "Image",
+     "type": "string"
+    },
+    "command": {
+     "anyOf": [
+      {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Command"
+    },
+    "entrypoint": {
+     "anyOf": [
+      {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Entrypoint"
+    },
+    "environment": {
+     "additionalProperties": {
+      "type": "string"
+     },
+     "default": {},
+     "title": "Environment",
+     "type": "object"
+    },
+    "ports": {
+     "default": [],
+     "items": {
+      "$ref": "#/$defs/PortSpec"
+     },
+     "title": "Ports",
+     "type": "array"
+    },
+    "mounts": {
+     "default": [],
+     "items": {
+      "$ref": "#/$defs/MountSpec"
+     },
+     "title": "Mounts",
+     "type": "array"
+    },
+    "depends_on": {
+     "additionalProperties": {
+      "type": "string"
+     },
+     "default": {},
+     "title": "Depends On",
+     "type": "object"
+    },
+    "aliases": {
+     "default": [],
+     "items": {
+      "type": "string"
+     },
+     "title": "Aliases",
+     "type": "array"
+    },
+    "healthcheck": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/Health"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "restart": {
+     "default": "unless-stopped",
+     "enum": [
+      "no",
+      "always",
+      "unless-stopped",
+      "on-failure"
+     ],
+     "title": "Restart",
+     "type": "string"
+    },
+    "network_mode": {
+     "default": "",
+     "enum": [
+      "",
+      "host",
+      "none"
+     ],
+     "title": "Network Mode",
+     "type": "string"
+    },
+    "user": {
+     "default": "",
+     "title": "User",
+     "type": "string"
+    },
+    "working_dir": {
+     "default": "",
+     "title": "Working Dir",
+     "type": "string"
+    },
+    "hostname": {
+     "default": "",
+     "title": "Hostname",
+     "type": "string"
+    },
+    "privileged": {
+     "default": false,
+     "title": "Privileged",
+     "type": "boolean"
+    },
+    "cap_add": {
+     "default": [],
+     "items": {
+      "type": "string"
+     },
+     "title": "Cap Add",
+     "type": "array"
+    },
+    "cap_drop": {
+     "default": [],
+     "items": {
+      "type": "string"
+     },
+     "title": "Cap Drop",
+     "type": "array"
+    },
+    "devices": {
+     "default": [],
+     "items": {
+      "type": "string"
+     },
+     "title": "Devices",
+     "type": "array"
+    },
+    "security_opt": {
+     "default": [],
+     "items": {
+      "type": "string"
+     },
+     "title": "Security Opt",
+     "type": "array"
+    },
+    "sysctls": {
+     "additionalProperties": {
+      "type": "string"
+     },
+     "default": {},
+     "title": "Sysctls",
+     "type": "object"
+    },
+    "ulimits": {
+     "additionalProperties": {
+      "items": {
+       "type": "integer"
+      },
+      "type": "array"
+     },
+     "default": {},
+     "title": "Ulimits",
+     "type": "object"
+    },
+    "extra_hosts": {
+     "default": [],
+     "items": {
+      "type": "string"
+     },
+     "title": "Extra Hosts",
+     "type": "array"
+    },
+    "shm_size": {
+     "default": 0,
+     "title": "Shm Size",
+     "type": "integer"
+    },
+    "memory": {
+     "default": 0,
+     "title": "Memory",
+     "type": "integer"
+    },
+    "init": {
+     "default": false,
+     "title": "Init",
+     "type": "boolean"
+    },
+    "read_only": {
+     "default": false,
+     "title": "Read Only",
+     "type": "boolean"
+    },
+    "tty": {
+     "default": false,
+     "title": "Tty",
+     "type": "boolean"
+    },
+    "stdin_open": {
+     "default": false,
+     "title": "Stdin Open",
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "name",
+    "image"
+   ],
+   "title": "ServiceSpec",
+   "type": "object"
+  },
+  "Variable": {
+   "additionalProperties": false,
+   "properties": {
+    "name": {
+     "pattern": "^[A-Za-z_][A-Za-z0-9_.-]{0,120}$",
+     "title": "Name",
+     "type": "string"
+    },
+    "label": {
+     "default": "",
+     "title": "Label",
+     "type": "string"
+    },
+    "description": {
+     "default": "",
+     "title": "Description",
+     "type": "string"
+    },
+    "type": {
+     "default": "text",
+     "enum": [
+      "text",
+      "password",
+      "secret",
+      "select",
+      "bool",
+      "number",
+      "path",
+      "email",
+      "url"
+     ],
+     "title": "Type",
+     "type": "string"
+    },
+    "default": {
+     "type": "string",
+     "default": "",
+     "title": "Default"
+    },
+    "required": {
+     "default": false,
+     "title": "Required",
+     "type": "boolean"
+    },
+    "options": {
+     "default": [],
+     "items": {
+      "type": "string"
+     },
+     "title": "Options",
+     "type": "array"
+    },
+    "generator": {
+     "default": "",
+     "enum": [
+      "",
+      "hex",
+      "alnum",
+      "base64",
+      "uuid"
+     ],
+     "title": "Generator",
+     "type": "string"
+    },
+    "length": {
+     "default": 32,
+     "maximum": 512,
+     "minimum": 1,
+     "title": "Length",
+     "type": "integer"
+    }
+   },
+   "required": [
+    "name"
+   ],
+   "title": "Variable",
+   "type": "object"
+  },
+  "WebSpec": {
+   "additionalProperties": false,
+   "properties": {
+    "service": {
+     "title": "Service",
+     "type": "string"
+    },
+    "port": {
+     "title": "Port",
+     "type": "integer"
+    },
+    "path": {
+     "default": "/",
+     "title": "Path",
+     "type": "string"
+    },
+    "scheme": {
+     "default": "http",
+     "enum": [
+      "http",
+      "https"
+     ],
+     "title": "Scheme",
+     "type": "string"
+    }
+   },
+   "required": [
+    "service",
+    "port"
+   ],
+   "title": "WebSpec",
+   "type": "object"
+  }
+ },
+ "additionalProperties": false,
+ "description": "Format « manifeste NEXUS » : aussi accepté tel quel à l'import.",
+ "properties": {
+  "schema_version": {
+   "const": 1,
+   "default": 1,
+   "title": "Schema Version",
+   "type": "integer"
+  },
+  "key": {
+   "maxLength": 120,
+   "title": "Key",
+   "type": "string"
+  },
+  "name": {
+   "maxLength": 200,
+   "minLength": 1,
+   "title": "Name",
+   "type": "string"
+  },
+  "logo": {
+   "default": "",
+   "title": "Logo",
+   "type": "string"
+  },
+  "description": {
+   "default": "",
+   "title": "Description",
+   "type": "string"
+  },
+  "description_fr": {
+   "default": "",
+   "title": "Description Fr",
+   "type": "string"
+  },
+  "categories": {
+   "default": [],
+   "items": {
+    "type": "string"
+   },
+   "title": "Categories",
+   "type": "array"
+  },
+  "version": {
+   "default": "",
+   "title": "Version",
+   "type": "string"
+  },
+  "publisher": {
+   "default": "",
+   "title": "Publisher",
+   "type": "string"
+  },
+  "website": {
+   "default": "",
+   "title": "Website",
+   "type": "string"
+  },
+  "repository": {
+   "default": "",
+   "title": "Repository",
+   "type": "string"
+  },
+  "license": {
+   "default": "",
+   "title": "License",
+   "type": "string"
+  },
+  "architectures": {
+   "default": [],
+   "items": {
+    "type": "string"
+   },
+   "title": "Architectures",
+   "type": "array"
+  },
+  "services": {
+   "default": [],
+   "items": {
+    "$ref": "#/$defs/ServiceSpec"
+   },
+   "title": "Services",
+   "type": "array"
+  },
+  "variables": {
+   "default": [],
+   "items": {
+    "$ref": "#/$defs/Variable"
+   },
+   "title": "Variables",
+   "type": "array"
+  },
+  "files": {
+   "default": [],
+   "items": {
+    "$ref": "#/$defs/FileSpec"
+   },
+   "title": "Files",
+   "type": "array"
+  },
+  "web": {
+   "anyOf": [
+    {
+     "$ref": "#/$defs/WebSpec"
+    },
+    {
+     "type": "null"
+    }
+   ],
+   "default": null
+  },
+  "min_memory": {
+   "default": 0,
+   "title": "Min Memory",
+   "type": "integer"
+  },
+  "requires_gpu": {
+   "default": false,
+   "title": "Requires Gpu",
+   "type": "boolean"
+  },
+  "deprecated": {
+   "default": false,
+   "title": "Deprecated",
+   "type": "boolean"
+  },
+  "documentation": {
+   "default": "",
+   "title": "Documentation",
+   "type": "string"
+  },
+  "released": {
+   "default": "",
+   "title": "Released",
+   "type": "string"
+  },
+  "stars": {
+   "default": 0,
+   "title": "Stars",
+   "type": "integer"
+  },
+  "pulls": {
+   "default": 0,
+   "title": "Pulls",
+   "type": "integer"
+  },
+  "archived": {
+   "default": false,
+   "title": "Archived",
+   "type": "boolean"
+  },
+  "template_url": {
+   "default": "",
+   "title": "Template Url",
+   "type": "string"
+  },
+  "missing": {
+   "default": [],
+   "items": {
+    "type": "string"
+   },
+   "title": "Missing",
+   "type": "array"
+  },
+  "notes": {
+   "default": [],
+   "items": {
+    "type": "string"
+   },
+   "title": "Notes",
+   "type": "array"
+  }
+ },
+ "required": [
+  "key",
+  "name"
+ ],
+ "title": "Manifest",
+ "type": "object"
+}

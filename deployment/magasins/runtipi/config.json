@@ -1,0 +1,30 @@
+{
+  "$schema": "https://schemas.runtipi.io/v2/app-info.json",
+  "id": "nexus-mega-store",
+  "name": "NEXUS MEGA STORE",
+  "available": true,
+  "exposable": true,
+  "port": 13400,
+  "tipi_version": 1,
+  "version": "1.2.0",
+  "categories": [
+    "utilities"
+  ],
+  "description": "Docker app store: public catalogues merged, guided installs, encrypted backups, updates with rollback.",
+  "short_desc": "Docker app store",
+  "author": "paco59140",
+  "source": "https://github.com/paco59140/nexus-mega-store",
+  "supported_architectures": [
+    "amd64",
+    "arm64"
+  ],
+  "form_fields": [
+    {
+      "type": "random",
+      "label": "Agent token",
+      "min": 64,
+      "encoding": "hex",
+      "env_variable": "NEXUS_AGENT_TOKEN"
+    }
+  ]
+}

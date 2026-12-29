@@ -1,0 +1,9 @@
+name: Notes Demo
+additionalProperties:
+  key: notes-demo
+  name: Notes Demo
+  tags: [Tool]
+  type: website
+  github: https://github.com/exemple/notes-demo
+  architectures: [amd64]
+  description: {en: Take notes}

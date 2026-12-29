@@ -1,0 +1,10 @@
+[Unit]
+Description=NEXUS MEGA STORE - Contrôle périodique du pare-feu
+
+[Timer]
+OnBootSec=30s
+OnUnitInactiveSec=60s
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

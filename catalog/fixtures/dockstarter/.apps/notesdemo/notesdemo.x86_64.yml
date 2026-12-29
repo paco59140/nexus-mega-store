@@ -1,0 +1,3 @@
+services:
+  notesdemo<__instance>:
+    image: exemple/notes-demo:${NOTESDEMO<__INSTANCE>__TAG?}

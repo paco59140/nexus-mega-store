@@ -1,0 +1,14 @@
+# documentation: https://notes.example/docs
+# slogan: Notes.
+# category: productivity
+# port: 3000
+services:
+  notes:
+    image: exemple/notes-demo:1.10.0
+    environment:
+      - SERVICE_URL_NOTES_3000
+      - DB=postgres://$SERVICE_USER_PG:$SERVICE_PASSWORD_PG@db/notes
+      - LANGUE=${LANGUE:-fr}
+  db:
+    image: postgres:17
+    environment: [POSTGRES_PASSWORD=$SERVICE_PASSWORD_PG, POSTGRES_USER=$SERVICE_USER_PG]

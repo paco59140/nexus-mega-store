@@ -1,0 +1,4 @@
+services:
+  notesdemo<__instance>:
+    ports:
+      - ${NOTESDEMO<__INSTANCE>__PORT_3000?}:3000

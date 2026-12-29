@@ -1,0 +1,16 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>nexus-frontend</Name>
+  <Repository>docker.io/pecque/nexus-mega-store-frontend:1.2.0</Repository>
+  <Registry>https://github.com/paco59140/nexus-mega-store</Registry>
+  <Network>nexus-core-edge</Network>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/paco59140/nexus-mega-store/issues</Support>
+  <Project>https://github.com/paco59140/nexus-mega-store</Project>
+  <Overview>Docker app store: public catalogues merged, guided installs, encrypted backups, updates with rollback. Installer d'abord nexus-docker-agent, puis nexus-backend, puis nexus-frontend. L'agent de NEXUS utilise le socket Docker, ce qui équivaut à un accès administrateur du serveur.</Overview>
+  <Category>Tools:Utilities</Category>
+  <Icon>https://github.com/paco59140/nexus-mega-store/raw/main/frontend/public/icon.svg</Icon>
+  <ExtraParams>--restart unless-stopped --read-only --cap-drop ALL --security-opt no-new-privileges:true --tmpfs /tmp:size=64m,mode=1777 --label com.nexus.core=true --network-alias frontend --memory 96m</ExtraParams>
+  <WebUI>http://[IP]:[PORT:8080]/</WebUI>
+  <Config Name="WebUI" Target="8080" Default="13400" Mode="tcp" Type="Port" Display="always" Required="true" Mask="false">13400</Config>
+</Container>

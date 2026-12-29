@@ -1,0 +1,9 @@
+[Unit]
+Description=NEXUS MEGA STORE - Nouvelle demande de l'agent
+
+[Path]
+PathChanged=@ROOT@/data/agent/pare-feu/plan.json
+Unit=nexus-mega-store-gardien.service
+
+[Install]
+WantedBy=multi-user.target

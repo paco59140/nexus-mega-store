@@ -1,0 +1,2 @@
+{"id":"notes-demo","name":"Notes Demo","port":8111,"version":"1.10.0","categories":["utilities"],"short_desc":"Notes.","author":"Exemple","source":"https://github.com/exemple/notes-demo","website":"https://notes.example","supported_architectures":["amd64","arm64"],
+"form_fields":[{"type":"random","label":"DB_PASSWORD","min":24,"env_variable":"DB_PASSWORD"},{"type":"text","label":"Titre","required":true,"env_variable":"NOTES_TITLE"}]}

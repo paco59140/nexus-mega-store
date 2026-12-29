@@ -1,0 +1,17 @@
+{
+  "name": "NEXUS MEGA STORE",
+  "description": "Docker app store: public catalogues merged, guided installs, encrypted backups, updates with rollback.",
+  "url": "https://github.com/paco59140/nexus-mega-store",
+  "longDescription": "<p>Docker app store: public catalogues merged, guided installs, encrypted backups, updates with rollback.</p><p>The agent uses the Docker socket, equivalent to root access.</p>",
+  "tags": [
+    "docker",
+    "app-store",
+    "backup"
+  ],
+  "repository": "https://github.com/paco59140/nexus-mega-store",
+  "image": "docker.io/pecque/nexus-mega-store-frontend",
+  "supported_architectures": [
+    "amd64",
+    "arm64"
+  ]
+}

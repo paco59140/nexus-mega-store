@@ -1,0 +1,5 @@
+{"cosmos-installer":{"form":[{"name":"useDb","label":"Base ?","initialValue":true,"type":"checkbox"},{"name":"titre","label":"Titre","initialValue":"Mes notes","type":"text"}]},
+"services":{"{ServiceName}":{"image":"exemple/notes-demo:1.10.0","container_name":"{ServiceName}","environment":["TZ=auto","TITLE={Context.titre}",
+{if Context.useDb}"DB=postgres://notes:{Passwords.0}@{ServiceName}-db/notes",{/if}],
+"volumes":[{"source":"{ServiceName}-data","target":"/data","type":"volume"}],"routes":[{"name":"{ServiceName}","target":"http://{ServiceName}:3000","mode":"SERVAPP"}]}
+{if Context.useDb},"{ServiceName}-db":{"image":"postgres:17","environment":["POSTGRES_PASSWORD={Passwords.0}"]}{/if}},"volumes":{"{ServiceName}-data":{}}}

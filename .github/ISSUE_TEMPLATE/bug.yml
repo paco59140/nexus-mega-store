@@ -1,0 +1,21 @@
+name: Problème / Bug
+description: Quelque chose ne fonctionne pas / Something does not work
+labels: [bug]
+body:
+  - type: markdown
+    attributes: { value: "N'envoyez ni `.env`, ni mot de passe, ni jeton. Une faille se signale en privé (SECURITY.md)." }
+  - type: input
+    id: version
+    attributes: { label: Version de NEXUS / NEXUS version }
+    validations: { required: true }
+  - type: input
+    id: system
+    attributes: { label: Système et processeur / System and CPU, placeholder: "Debian 13, AMD64, Docker 29" }
+    validations: { required: true }
+  - type: textarea
+    id: steps
+    attributes: { label: Étapes et résultat / Steps and result }
+    validations: { required: true }
+  - type: textarea
+    id: diag
+    attributes: { label: Résultat de scripts/diagnostic.sh, description: Les secrets sont masqués, relisez tout de même avant d'envoyer. }

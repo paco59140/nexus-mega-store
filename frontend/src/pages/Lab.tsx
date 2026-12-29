@@ -1,0 +1,25 @@
+import { useState } from "react";
+import { Link } from "react-router-dom";
+import { get, useApi, type Any } from "../api";
+import { bytes, date, num, t } from "../prefs";
+import { Btn, Card, copy, Dialog, Level, levelName, Load, Logo, NET_TABS, Note, Page, Table, Tag, useCan } from "../ui";
+
+export function Lab() {
+  const q = useApi("/lab"), [min, setMin] = useState("");
+  return <Page title={t("Laboratoire")} intro={t("Applications réellement installées par NEXUS sur un Docker isolé. Le niveau L8 vient d'essais faits, avec accord, sur un vrai UGREEN. Un niveau n'est donné qu'après la vérification correspondante.")}><Load q={q}>{(d) => { const l = d.apps.filter((a: Any) => !min || (min === "ko" ? a.status !== "réussi" : a.level >= Number(min))); return <>
+    <Card title={t("Niveaux atteints")}>{d.apps.length ? <ul className="levels">{d.levels.map((_: string, n: number) => <li key={n}><span>{levelName(n)}</span><span className="bar" aria-hidden><i style={{ width: `${(d.reached[n] / d.apps.length) * 100}%` }} /></span><strong>{num(d.reached[n])}</strong></li>)}</ul> : <p className="empty">{t("Aucun essai enregistré.")}</p>}<small>{t("{n} applications essayées, {m} essais en tout. Les échecs sont conservés.", { n: d.apps.length, m: d.runs })}</small></Card>
+    <Card title={t("Résultats")} actions={<select style={{ width: "auto" }} aria-label={t("Niveau")} value={min} onChange={(e) => setMin(e.target.value)}><option value="">{t("Tous les résultats")}</option>{[4, 5, 6, 7, 8].map((n) => <option key={n} value={n}>{levelName(n)}</option>)}<option value="ko">{t("Échecs et essais écartés")}</option></select>}>
+      {l.length ? <Table caption={t("Résultats")} head={[t("Application"), t("Niveau"), t("Résultat"), t("Mémoire mesurée"), t("Date")]}>{l.map((a: Any) => <tr key={a.id}><td><span className="row"><Logo id={a.app_id} name={a.name} has={!!a.has_logo} size={28} />{a.app_name ? <Link to={`/store/${a.app_id}`}>{a.name}</Link> : a.name}</span></td><td><Level n={a.level} /></td><td className="wrap"><Tag kind={a.status === "réussi" ? "ok" : "warn"}>{a.status}</Tag> <small>{a.detail.error}</small></td><td>{a.detail.memory ? bytes(a.detail.memory) : "–"}</td><td>{date(a.at)}<br /><small>{a.host}</small></td></tr>)}</Table> : <p className="empty">{t("Aucun résultat pour ce choix.")}</p>}</Card></>; }}</Load></Page>;
+}
+
+/** Fichiers à copier soi-même : NEXUS ne contacte ni ne modifie les services concernés. */
+export function Integrations() {
+  const q = useApi("/integrations"), inv = useApi("/inventory"), can = useCan(), [ex, setEx] = useState<Any>(null);
+  if (!can("operator")) return <Page sub={NET_TABS()} title={t("Intégrations et inventaire")}><Note>{t("Cette page est réservée aux opérateurs et aux administrateurs.")}</Note></Page>;
+  return <Page sub={NET_TABS()} title={t("Intégrations et inventaire")} intro={t("NEXUS prépare des fichiers pour vos autres services. Il ne les modifie jamais lui-même.")} actions={<>{(["csv", "json"] as const).map((f) => <a key={f} className="btn" href={`/api/inventory?format=${f}`} download={`nexus-inventaire.${f}`}>{t("Exporter en {f}", { f: f.toUpperCase() })}</a>)}</>}>
+    <Card title={t("Services compatibles")}><Load q={q}>{(l) => <div className="row">{l.map((x: Any) => <Btn key={x.id} run={async () => setEx({ n: x.name, ...(await get(`/integrations/${x.id}`)) })}>{x.name}</Btn>)}</div>}</Load><small>{t("Choisissez un service pour voir le fichier préparé avec vos applications.")}</small></Card>
+    <Card title={t("Schéma du réseau")} actions={<a href="/api/inventory?format=svg" download="nexus-reseau.svg">{t("Télécharger l'image")}</a>}><div className="scroll" tabIndex={0} role="region" aria-label={t("Schéma du réseau")}><img className="schema" src="/api/inventory?format=svg" alt={t("Conteneurs groupés par réseau Docker, avec les échanges autorisés. Le détail figure dans le tableau ci-dessous.")} /></div></Card>
+    <Load q={inv}>{(d) => <>{d.missing.map((m: string) => <Note key={m}>{m}</Note>)}
+      <Card title={t("Conteneurs du serveur")}><Table caption={t("Conteneurs du serveur")} head={[t("Nom"), t("Image"), t("Réseaux et adresses"), t("Ports"), t("Origine")]}>{d.containers.map((c: Any) => <tr key={c.name}><td>{c.name}</td><td className="wrap"><code>{c.image}</code></td><td>{Object.entries(c.networks).map(([k, v]) => <div key={k}>{k} <code>{String(v)}</code></div>)}</td><td>{(c.ports ?? []).join(", ") || "–"}</td><td>{c.origin === "managed" ? <Tag kind="ok">{t("Géré par NEXUS")}</Tag> : <Tag>{t("Externe")}</Tag>}</td></tr>)}</Table></Card></>}</Load>
+    {ex && <Dialog wide title={t("Configuration pour {n}", { n: ex.n })} onClose={() => setEx(null)}><p>{ex.note}</p><p><code>{ex.file}</code></p><pre className="block" tabIndex={0}>{ex.content}</pre><footer><Btn run={() => copy(ex.content)}>{t("Copier")}</Btn><a className="btn primary" download={ex.file.split("/").pop()} href={`data:text/plain;charset=utf-8,${encodeURIComponent(ex.content)}`}>{t("Télécharger")}</a></footer></Dialog>}</Page>;
+}
