@@ -183,3 +183,12 @@ def test_installation_guidee(box):
 def test_installation_guidee_refuse(box, reponses):
     r = box("install.sh", "--guide", "--oui", stdin=reponses)
     assert r.returncode == 1 and not (box.root / ".env").exists() and "compose build" not in r.calls and "compose up" not in r.calls
+
+
+def test_installation_guidee_en_root(box):
+    (box.stub / "id").write_text("#!/bin/sh\necho 0\n", newline="\n")
+    (box.stub / "chown").write_text("#!/bin/sh\nexit 0\n", newline="\n")
+    (box.stub / "chown").chmod(0o755)
+    r = box("install.sh", "--guide", "--oui", stdin="\n\n\n")
+    env = (box.root / ".env").read_text(encoding="utf-8")
+    assert r.returncode == 0 and "NEXUS_UID=1000\n" in env and "NEXUS_GID=1000\n" in env, r.stdout + r.stderr

@@ -15,6 +15,8 @@ if [ "$GUIDE" = 1 ] && [ "$CHECK" = 0 ]; then
   case "$P" in *[!0-9]*|"") die "port refusé : $P" ;; esac
   for x in "$A" "$C"; do case "$x" in /*) ;; *) die "un chemin complet commence par / : $x" ;; esac; done
   ( umask 077; cp .env.example .env ); new NEXUS_PORT "$P"; new NEXUS_APPS_ROOT "$A"; new NEXUS_COPIES_DIR "$C"
+  # Connecté directement en root, sans sudo : NEXUS tourne quand même sous un compte ordinaire.
+  if [ "${SUDO_UID:-$(id -u)}" = 0 ]; then new NEXUS_UID 1000; new NEXUS_GID 1000; say "Vous êtes root : NEXUS tournera sous le compte 1000."; fi
 fi
 [ -z "$IMAGES" ] || [ -f "$IMAGES" ] || die "fichier d'images introuvable : $IMAGES"
 
