@@ -16,7 +16,7 @@ services:
         max-size: 5m
         max-file: '3'
     container_name: nexus-frontend
-    image: docker.io/pecque/nexus-mega-store-frontend:1.2.2
+    image: docker.io/pecque/nexus-mega-store-frontend:1.2.3
     networks:
     - edge
     depends_on:
@@ -43,7 +43,7 @@ services:
         max-size: 5m
         max-file: '3'
     container_name: nexus-backend
-    image: docker.io/pecque/nexus-mega-store-backend:1.2.2
+    image: docker.io/pecque/nexus-mega-store-backend:1.2.3
     user: 1000:1000
     environment:
       NEXUS_PUBLIC_PORT: '13400'
@@ -90,7 +90,7 @@ services:
         max-size: 5m
         max-file: '3'
     container_name: nexus-docker-agent
-    image: docker.io/pecque/nexus-mega-store-docker-agent:1.2.2
+    image: docker.io/pecque/nexus-mega-store-docker-agent:1.2.3
     user: 0:0
     cap_add:
     - CHOWN

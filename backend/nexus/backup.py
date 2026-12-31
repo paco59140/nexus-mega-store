@@ -11,7 +11,7 @@ import zlib
 from pathlib import Path
 from urllib.parse import quote
 
-from . import __version__, netplan
+from . import __version__, edition, netplan
 from .agent import Agent, AgentError
 from .config import Config
 from .db import DB
@@ -89,7 +89,7 @@ class Backups:
         for r in self.db.all("SELECT * FROM pending_ops"):
             inst, data = r["install_id"], json.loads(r["data"])
             try:
-                if r["kind"] == "move":  # repris par dossiers.py
+                if r["kind"] in ("move", "config"):  # repris par dossiers.py et editeur.py
                     continue
                 if r["kind"] == "backup":
                     t.log(f"{inst} : sauvegarde interrompue, redémarrage de l'application", "warn")
@@ -335,7 +335,7 @@ class Backups:
 
     def broken(self) -> list[dict]:
         """Applications dont le retour arrière a échoué."""
-        return [{"id": r["install_id"], "at": r["at"], "backup": d.get("point", ""), "error": d["failed"]} for r in self.db.all("SELECT * FROM pending_ops WHERE kind IN('restore','move')") if (d := json.loads(r["data"])).get("failed")]
+        return [{"id": r["install_id"], "at": r["at"], "backup": d.get("point", ""), "error": d["failed"]} for r in self.db.all("SELECT * FROM pending_ops WHERE kind IN('restore','move','config')") if (d := json.loads(r["data"])).get("failed")]
 
     def restore_copy(self, t: Task, bid: str, name: str) -> dict:
         """Restaure à côté de l'original, sous un autre nom et d'autres ports : l'application d'origine n'est jamais arrêtée."""
@@ -345,7 +345,7 @@ class Backups:
         saved = self._saved(bid)
         values, old, m = json.loads(saved["secrets"]), json.loads(saved["plan"]), Manifest.model_validate_json(saved["manifest"])
         t.secrets |= {v for v in values.values() if len(v) >= 8}
-        opts = {"instance": name, "name": f"{saved['name']} (copie)", "values": values, "grants": old["options"]["grants"], "memory": old["options"]["memory"]}
+        opts = {"instance": name, "name": f"{saved['name']} (copie)", "values": values, "grants": old["options"]["grants"], "memory": old["options"]["memory"], "custom": edition.for_copy(old["options"].get("custom") or {}, old["instance"], name, self.cfg.apps_root)}
 
         def load(plan):
             for x in man["mounts"]:
@@ -414,7 +414,7 @@ class Backups:
                 self.inst.pull(t, [img])
                 continue
             t.log(f"{img} : version d'origine rétablie par son empreinte")
-            for s in plan["services"]:
+            for s in edition.all_specs(plan):
                 if s["image"] == img:
                     s["image"] = ref
             for i in plan["images"]:
@@ -434,6 +434,15 @@ class Backups:
                     if s.get("ip"):
                         s["ip"] = netplan.addresses(plan["network"]["subnet"], plan["services"])[s["service"]]
             self.agent.call("POST", "/v1/networks", {"instance": inst, **plan["network"]})
+        for n in plan.get("networks") or []:
+            if n["name"] not in nets:
+                if not self.inst.guard.usable(n["subnet"]):
+                    n["subnet"] = self.inst.guard.free_subnet()
+                    for s in plan["services"]:
+                        for x in s.get("networks") or []:
+                            if x["name"] == n["name"]:
+                                x["ip"] = ""
+                self.agent.call("POST", "/v1/networks", {"instance": inst, "name": n["name"], "subnet": n["subnet"]})
         vols = {v["name"] for v in self.agent.get("/v1/volumes")}
         for m in chosen:
             if m["type"] == "volume":

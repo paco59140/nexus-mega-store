@@ -9,6 +9,7 @@ from fastapi.responses import FileResponse, PlainTextResponse
 from pydantic import BaseModel, Field
 
 from ..app import Services, admin, check_all, operator, svc, viewer
+from ..edition import sensitive
 from ..installer import compose_export
 from ..planner import Planner
 
@@ -79,7 +80,13 @@ def secrets(i: str, s: Services = Depends(svc), u: dict = admin):
     r = s.installer.row(i)
     names = {v["name"]: v.get("label") or v["name"] for v in json.loads(r["manifest"]).get("variables", []) if v.get("type") in ("secret", "password")}
     s.db.audit(u["username"], "consultation des secrets", i)
-    return [{"name": k, "label": names[k], "value": v} for k, v in json.loads(r["secrets"]).items() if k in names and v]
+    out = {k: {"name": k, "label": names[k], "value": v} for k, v in json.loads(r["secrets"]).items() if k in names and v}
+    # Valeurs changées depuis dans l'éditeur : l'ancienne ne marcherait plus.
+    for n, x in ((json.loads(r["plan"])["options"].get("custom") or {}).get("services") or {}).items():
+        for k, v in ((x.get("env") or {}).get("set") or {}).items():
+            if sensitive(k, v):
+                out[k if k in out else f"{n}:{k}"] = {"name": k, "label": f"{(out.get(k) or {}).get('label') or k} ({n})", "value": v}
+    return list(out.values())
 
 
 class Settings(BaseModel):

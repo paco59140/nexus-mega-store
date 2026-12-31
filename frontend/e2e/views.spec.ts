@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { login, watch } from "./login";
+import { contrast, login, watch } from "./login";
 
 const PAGES = ["/", "/store", "/store/import", "/store?badge=ugreen&license=open", "/ai", "/lab", "/integrations", "/apps", "/containers", "/networks", "/volumes", "/images", "/tasks", "/updates", "/backups", "/security", "/monitoring", "/assistant", "/sources", "/activity", "/settings", "/dashboard", "/categories", "/certified", "/favorites", "/compare", "/docker", "/compatibility", "/help", "/popular", "/new", "/updated"];
 const SIZES = { ordinateur: [1440, 900], tablette: [820, 1180], telephone: [390, 844] } as const;
@@ -69,18 +69,3 @@ test("chaque couleur d'accent garde un contraste suffisant, en clair et en sombr
     for (const u of ["/", "/store", "/assistant"]) { await page.goto(u); await expect(page.locator("main h1")).toBeAttached(); await page.waitForLoadState("networkidle"); expect(await page.evaluate(contrast), `${accent} ${theme} ${u}`).toEqual([]); }
   }
 });
-
-/** Textes dont le contraste est inférieur au seuil WCAG AA. */
-function contrast() {
-  const rgb = (c: string) => { const x = document.createElement("canvas").getContext("2d")!; x.fillStyle = c; x.fillRect(0, 0, 1, 1); return [...x.getImageData(0, 0, 1, 1).data]; };
-  const lum = (c: number[]) => { const [r, g, b] = c.map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
-  const bg = (e: Element | null): number[] => { const layers: number[][] = []; for (; e; e = e.parentElement) { const c = rgb(getComputedStyle(e).backgroundColor); if (c[3]) layers.push(c); if (c[3] === 255) break; } let out = [255, 255, 255]; for (const l of layers.reverse()) out = out.map((v, i) => v + (l[i] - v) * (l[3] / 255)); return out; };
-  const bad = new Set<string>();
-  for (const e of document.querySelectorAll("body *")) {
-    if (![...e.childNodes].some((n) => n.nodeType === 3 && n.textContent!.trim()) || !(e as HTMLElement).offsetParent) continue;
-    const s = getComputedStyle(e); if (s.visibility === "hidden" || e.closest(":disabled,.skip")) continue;
-    const a = lum(rgb(s.color)), b = lum(bg(e)), r = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05), size = parseFloat(s.fontSize);
-    if (r < (size >= 24 || (size >= 18.6 && Number(s.fontWeight) >= 700) ? 3 : 4.5)) bad.add(`${e.tagName}.${e.className} « ${e.textContent!.slice(0, 30)} » ${r.toFixed(2)}`);
-  }
-  return [...bad].slice(0, 8);
-}

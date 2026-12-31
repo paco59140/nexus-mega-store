@@ -6,6 +6,7 @@ from urllib.parse import quote
 
 import httpx
 
+from . import edition
 from .agent import Agent, AgentError
 from .catalog.service import Catalog
 from .config import Config
@@ -28,7 +29,7 @@ class Installer:
     def __init__(self, cfg: Config, db: DB, agent: Agent, guard: Guard, planner: Planner, catalog: Catalog):
         self.cfg, self.db, self.agent, self.guard, self.planner, self.catalog = cfg, db, agent, guard, planner, catalog
         self.lookup = remote_digest
-        self.health_timeout, self.probe_timeout, self.settle, self.guard_timeout = 240.0, 90.0, 6.0, 25.0
+        self.health_timeout, self.probe_timeout, self.settle, self.guard_timeout, self.sick = 240.0, 90.0, 6.0, 25.0, 30.0
 
     # --- journal -----------------------------------------------------------
     def _journal(self, inst: str, kind: str, name: str) -> None:
@@ -120,8 +121,9 @@ class Installer:
             self.agent.call("POST", f"/v1/apps/{inst}/prepare", {"directories": [], "files": plan["files"], "uid": first[0], "gid": first[1]})
             t.log(f"{len(plan['files'])} fichier(s) de configuration écrit(s)")
 
-    def _wait(self, t: Task, name: str, want: str, timeout: float) -> None:
-        end = time.monotonic() + timeout
+    def _wait(self, t: Task, name: str, want: str, timeout: float, sick: float | None = None) -> None:
+        """« sick » : durée acceptée en mauvaise santé, une fois les essais de Docker épuisés."""
+        end, ill = time.monotonic() + timeout, 0.0
         while True:
             t.check()
             i = self.agent.get(f"/v1/containers/{quote(name)}")
@@ -136,6 +138,9 @@ class Installer:
                 raise InstallError(f"{name} redémarre en boucle ({i['restart_count']} redémarrages, dernier code {i['exit_code']})" + (" : mémoire insuffisante" if i["oom_killed"] else ""))
             elif i["health"] in ("healthy", None) and i["state"] == "running":
                 return
+            ill = (ill or time.monotonic()) if i["health"] == "unhealthy" else 0.0
+            if sick is not None and ill and time.monotonic() - ill >= sick:
+                raise InstallError(f"le test de santé de {name} échoue" + (f" : {i['health_log'][-1][:300]}" if i["health_log"] else ""))
             if time.monotonic() > end:
                 raise InstallError(f"{name} n'est pas prêt après {int(timeout)} s" + (f" : {i['health_log'][-1][:300]}" if i["health_log"] else ""))
             time.sleep(1)
@@ -224,7 +229,7 @@ class Installer:
             t.log(f"{r['source']} vers {r['host']}:{r['port']} : {r['result']}", "info" if r["result"] == "ok" else "warn")
         return res
 
-    def check_health(self, t: Task, plan: dict) -> None:
+    def check_health(self, t: Task, plan: dict, sick: float | None = None) -> None:
         jobs = {d for deps in plan["depends"].values() for d, c in deps.items() if c == "service_completed_successfully"}
         counts = {}
         for s in plan["services"]:
@@ -233,7 +238,7 @@ class Installer:
             i = self.agent.get(f"/v1/containers/{quote(s['name'])}")
             if i["state"] == "exited" and i["exit_code"] == 0 and s["restart"] in ("no", "on-failure"):
                 continue
-            self._wait(t, s["name"], "service_healthy", self.health_timeout)
+            self._wait(t, s["name"], "service_healthy", self.health_timeout, sick)
             counts[s["name"]] = self.agent.get(f"/v1/containers/{quote(s['name'])}")["restart_count"]
         end = time.monotonic() + self.settle
         while time.monotonic() < end:
@@ -249,8 +254,9 @@ class Installer:
         """Test HTTP réel sur le port publié, sinon depuis l'intérieur de l'application si un pare-feu coupe ce chemin."""
         if not web:
             return {"ok": None, "error": "aucune interface web"}
-        err = "aucune adresse à tester"
-        for host in dict.fromkeys(h for h in (self.cfg.app_bind_ip if self.cfg.app_bind_ip not in ("", "0.0.0.0") else "", self.cfg.host_ip, "host.docker.internal") if h):
+        err, own = "aucune adresse à tester", web.get("host_ip") or ""
+        alone = own.startswith("127.") or own == "::1"  # port réservé au serveur lui-même : NEXUS ne peut le voir que de l'intérieur
+        for host in () if alone else (f"[{own}]" if ":" in own else own,) if own else dict.fromkeys(h for h in (self.cfg.app_bind_ip if self.cfg.app_bind_ip not in ("", "0.0.0.0") else "", self.cfg.host_ip, "host.docker.internal") if h):
             start = time.monotonic()
             try:
                 with httpx.Client(verify=False, timeout=timeout, trust_env=False) as c, c.stream("GET", f"{web['scheme']}://{host}:{web['port']}{web['path']}") as r:  # noqa: S501 - certificats auto-signés des applications locales
@@ -259,11 +265,11 @@ class Installer:
                 return {"ok": None, "error": "le port répond, mais pas en HTTP : ce service n'a pas de page web"}
             except (httpx.HTTPError, OSError, UnicodeError) as e:
                 err = f"{type(e).__name__} : {e}"[:200]
-        if inst and err.startswith("ConnectTimeout"):
+        if inst and (alone or err.startswith("ConnectTimeout")):
             try:
-                r = self.agent.call("POST", f"/v1/apps/{quote(inst)}/probe", web, timeout=40)
+                r = self.agent.call("POST", f"/v1/apps/{quote(inst)}/probe", {k: web[k] for k in ("scheme", "port", "path")}, timeout=40)
                 if r["status"]:
-                    return {"ok": r["status"] < 500, "status": r["status"], "ms": r["ms"], "error": "" if r["status"] < 500 else f"HTTP {r['status']}", "inside": True}
+                    return {"ok": r["status"] < 500, "status": r["status"], "ms": r["ms"], "error": "" if r["status"] < 500 else f"HTTP {r['status']}", ("local" if alone else "inside"): True}
             except AgentError as e:
                 err += f" ; {e}"[:200]
         return {"ok": False, "status": None, "ms": None, "error": err}
@@ -398,10 +404,13 @@ class Installer:
                 if v == "/" or any(v == m["target"].rstrip("/") or v.startswith(m["target"].rstrip("/") + "/") for m in s["mounts"]):
                     continue
                 name = f"nexus-{plan['instance']}-auto-{s['service']}-{re.sub(r'[^A-Za-z0-9_.-]+', '-', v.strip('/'))}"[:128]
-                s["mounts"].append({"type": "volume", "source": name, "target": v, "read_only": False})
+                for x in edition.all_specs(plan):
+                    if x["service"] == s["service"]:
+                        x["mounts"].append({"type": "volume", "source": name, "target": v, "read_only": False})
                 plan["mounts"].append({"key": f"{s['service']}:{v}", "service": s["service"], "type": "volume", "source": name, "target": v, "read_only": False, "user_path": False, "customizable": False})
                 plan["volumes"].append(name)
                 t.log(f"{s['service']} : {v} est déclaré persistant par l'image mais absent du modèle ; il est gardé dans un volume, donc sauvegardé")
+        edition.rebase(plan)
 
     def digests(self, plan: dict) -> dict[str, str]:
         out = {}
@@ -464,6 +473,13 @@ class Installer:
             except AgentError as e:
                 if e.status != 404:
                     raise
+        for n in plan.get("networks") or []:  # réseaux créés depuis l'éditeur ; un autre conteneur peut encore y être relié
+            try:
+                self.agent.call("DELETE", f"/v1/networks/{quote(n['name'])}")
+            except AgentError as e:
+                if e.status != 404:
+                    t.log(f"Réseau conservé : {n['name']} ({e})", "warn")
+        self.db.run("DELETE FROM pending_ops WHERE install_id=? AND kind='config'", (inst,))
         t.step(3, 3, "Suppression des données" if delete_data else "Données conservées")
         if delete_data:
             for v in self.agent.get("/v1/volumes"):
@@ -474,6 +490,7 @@ class Installer:
             for p in sorted(set(plan["options"]["paths"].values())):
                 t.log(f"Dossier choisi par vous, conservé : {p}")
             self.db.run("DELETE FROM installs WHERE id=?", (inst,))
+            self.db.run("DELETE FROM config_history WHERE install_id=?", (inst,))
         else:
             self._status(inst, "removed")
             t.log(f"Données conservées : {self.cfg.apps_root}/{inst} et {len(plan['volumes'])} volume(s)")

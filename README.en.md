@@ -1,7 +1,7 @@
-# NEXUS MEGA STORE V1.2.2 — UNIVERSAL EXPRESS EDITION
+# NEXUS MEGA STORE V1.2.3 — UNIVERSAL DOCKER EDITOR
 *Version française : [README.md](README.md)*
 
-Self-hosted Docker app store: public catalogues merged into one, guided installs, encrypted backups, updates with rollback, an assistant and monitoring. French and English interface, on desktop, tablet and phone.
+Self-hosted Docker app store: public catalogues merged into one, guided installs, full editing of the Docker configuration after installation, encrypted backups, updates with rollback, an assistant and monitoring. French and English interface, on desktop, tablet and phone.
 
 > **Status: release candidate.** Tested with a real Docker on Debian 13 (AMD64). ARM64 images were only started under emulation. Licence: **AGPL-3.0** (see `LICENSE`).
 

@@ -1,4 +1,18 @@
 # Journal des versions
+## 1.2.3 « UNIVERSAL DOCKER EDITOR », 31 décembre 2026, version candidate
+### Modifier la configuration d'une application installée
+- Bouton « Modifier la configuration » sur chaque application installée, et sur un conteneur externe après adoption explicite. Dix rubriques : général, ports et accès web, réseaux, stockage, variables, démarrage, ressources, sécurité, Docker Compose, historique.
+- Interfaces web trouvées même sans port déclaré : NEXUS lit les ports réellement écoutés, l'image, la commande et les journaux, puis envoie une vraie requête. Rien n'est publié sans validation.
+- Éditeur Docker Compose avec couleurs, numéros de ligne et erreurs situées. Les onglets et le texte montrent la même configuration. Les propriétés inconnues sont gardées et signalées.
+- Avant d'appliquer : conflits, conséquences, différences ligne à ligne, accords demandés un par un. NEXUS choisit entre changement à chaud, reconnexion réseau et recréation, limitée aux services concernés.
+- En cas d'échec ou de coupure, l'ancien conteneur revient et son fonctionnement est contrôlé. Un retour impossible est annoncé comme tel.
+- La configuration personnalisée est gardée lors des mises à jour, sauvegardes et restaurations. Un changement fait hors de NEXUS est détecté, puis adopté ou annulé au choix.
+### Protection
+- Les secrets restent masqués dans les réponses, le texte Compose, l'historique et les journaux. En afficher un laisse une trace dans le journal.
+- Les règles de l'agent sont inchangées pour les dossiers protégés, le socket Docker, le réseau Host et les conteneurs qui ne sont pas à NEXUS.
+### Base
+- Schéma 7 : table de l'historique des configurations. Une copie contrôlée est faite avant la conversion.
+
 ## 1.2.2 « UNIVERSAL EXPRESS EDITION », 31 décembre 2026, version candidate
 ### Dossiers des données
 - À l'étape « Stockage » de l'installation, un administrateur choisit librement le dossier du serveur pour chaque donnée, avec un bouton « Parcourir ». Un sous-dossier absent est créé avec les droits de l'application.

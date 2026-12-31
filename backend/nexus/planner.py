@@ -7,7 +7,7 @@ import secrets
 import string
 import uuid
 
-from . import interp, netplan
+from . import edition, interp, netplan
 from .agent import Agent, AgentError
 from .compose import order
 from .config import Config
@@ -122,10 +122,16 @@ class Planner:
             chk("warn", "Les ports du système ne sont pas visibles par NEXUS : seuls ceux de Docker sont vérifiés.", "ports")
         wanted = {str(k): v for k, v in (opts.get("ports") or {}).items()}
         ports, taken = [], set()
+        custom = opts.get("custom") or {}
+        moved = {n for n, x in (custom.get("services") or {}).items() if "ports" in x}  # ports choisis dans l'éditeur : contrôlés plus bas
         for s in services:
             for p in s.ports:
                 key = f"{s.name}/{p.container}/{p.protocol}"
                 req = wanted.get(key, "auto")
+                if s.name in moved:
+                    if str(req).isdigit() and int(req):
+                        ports.append({"key": key, "service": s.name, "container": p.container, "protocol": p.protocol, "suggested": p.host, "host": int(req), "note": ""})
+                    continue
                 if req in (0, None, "", "none"):
                     ports.append({"key": key, "service": s.name, "container": p.container, "protocol": p.protocol, "suggested": p.host, "host": None, "note": "non publié"})
                     continue
@@ -270,6 +276,19 @@ class Planner:
         if choice not in netplan.INTERNET:
             raise PlanError("choix de sortie Internet inconnu")
         extra = sorted({int(p) for p in opts.get("internet_ports") or [] if str(p).isdigit() and 1 <= int(p) <= 65535})
+        draft = None
+        if custom:  # les réglages de la personne s'appliquent par-dessus le nouveau modèle
+            draft = {"instance": instance, "services": specs, "depends": depends, "ports": ports, "mounts": mounts_shown, "shared": shared, "dirs": dirs, "volumes": [f"nexus-{instance}-{v}" for v in vols], "network": {"name": network, "subnet": subnet} if isolated else {},
+                     "options": {"paths": paths, "saved_paths": sorted(kept & paths.keys())}, "web": {"port": web_port, "path": web.path, "scheme": web.scheme} if web_port else None}
+            for x in edition.overlay(draft, custom, home=root, host_ip=self.cfg.host_ip):
+                chk("warn", f"{x[:1].upper()}{x[1:]}.", "custom")
+            specs, depends, ports, mounts_shown, shared, dirs = (draft[k] for k in ("services", "depends", "ports", "mounts", "shared", "dirs"))
+            chk("ok", "Votre configuration personnalisée est conservée", "custom")
+            for p in ports:
+                if p["service"] in moved and p["host"]:
+                    who = [w for w in used.get((p["host"], p["protocol"]), []) if edition.same_ip(w["ip"], p["host_ip"])]
+                    if who:
+                        chk("error", f"Le port {p['host']}/{p['protocol']} est déjà utilisé par {who[0]['who']}.", "ports")
         net = self.network(specs, depends, files, choice, extra)
         fw = info.get("firewall") or {}
         if net["flows"] or net["egress"]:
@@ -296,8 +315,13 @@ class Planner:
             "instance": instance, "name": opts.get("name") or m.name, "services": specs, "dirs": dirs, "files": files, "volumes": [f"nexus-{instance}-{v}" for v in vols], "network": {"name": network, "subnet": subnet} if isolated else {},
             "ports": ports, "mounts": mounts_shown, "variables": shown, "images": images, "risk": risk, "checks": checks, "estimate_memory": need, "reuse_data": reuse,
             "depends": depends, "net": net, "url": f"{env['NEXUS_APP_URL']}{web.path if web else ''}" if web_port else "", "web": {"port": web_port, "path": web.path, "scheme": web.scheme} if web_port else None,
-            "options": {"ports": {p["key"]: p["host"] or 0 for p in ports}, "paths": paths, "grants": grants, "memory": mem, "internet": choice, "internet_ports": extra, "saved_paths": sorted(kept & paths.keys())}, "shared": shared, "ok": not any(c["level"] == "error" for c in checks), "fingerprint": hashlib.sha256(material.encode()).hexdigest()[:24], "notes": m.notes,
+            "options": {"ports": {p["key"]: p["host"] or 0 for p in ports if p["service"] not in moved} | {k: v for k, v in wanted.items() if k.split("/")[0] in moved}, "paths": paths, "grants": grants, "memory": mem, "internet": choice, "internet_ports": extra, "saved_paths": sorted(kept & paths.keys())}, "shared": shared, "ok": not any(c["level"] == "error" for c in checks), "fingerprint": hashlib.sha256(material.encode()).hexdigest()[:24], "notes": m.notes,
         }
+        if current and (made := json.loads(current["plan"]).get("networks")):
+            plan["networks"] = made
+        if draft:
+            plan |= {k: draft[k] for k in ("url", "web", "volumes", "base")}
+            plan["options"] |= {"custom": custom, "saved_paths": draft["options"]["saved_paths"]}
         return plan, values
 
     def network(self, specs: list[dict], depends: dict, files: list[dict], choice: str, extra: list[int]) -> dict:
@@ -315,7 +339,9 @@ class Planner:
     @staticmethod
     def public(plan: dict) -> dict:
         """Plan sans aucune valeur secrète, pour l'interface."""
-        p = {k: v for k, v in plan.items() if k not in ("services", "files", "dirs")}
+        p = {k: v for k, v in plan.items() if k not in ("services", "files", "dirs", "base")}
+        p["options"] = {k: v for k, v in plan["options"].items() if k != "custom"}
+        p["customized"] = bool(plan["options"].get("custom"))
         p["services"] = [{"service": s["service"], "name": s["name"], "image": s["image"], "network_mode": s["network_mode"], "ip": s.get("ip", ""), "memory": s["memory"], "environment": sorted(s["environment"])} for s in plan["services"]]
         p["files"] = [f["path"] for f in plan["files"]]
         return p

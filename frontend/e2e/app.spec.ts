@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { login, PASS, USER, watch } from "./login";
+import { contrast, login, PASS, USER, watch } from "./login";
 
 test.describe.configure({ mode: "serial" });
 
@@ -143,6 +143,91 @@ test("application : arrêt, démarrage, sauvegarde, restauration simulée puis r
   await d.getByRole("button", { name: "Restaurer", exact: true }).click(); await done();
 });
 
+test("modifier la configuration : port, conflit, variable, Compose, aperçu, application et retour", async ({ page }) => {
+  test.setTimeout(90_000);
+  const errors = watch(page);
+  await login(page);
+  await page.goto("/apps");
+  await page.getByRole("link", { name: "Appli de test" }).first().click();
+  await page.getByRole("link", { name: "Modifier la configuration" }).click();
+  await expect(page.getByRole("heading", { name: "Modifier Appli de test", level: 1 })).toBeVisible();
+  const tab = (n: string) => page.getByRole("radio", { name: n, exact: true }), dlg = page.getByRole("dialog"), save = page.getByRole("button", { name: "Enregistrer et appliquer" });
+  await expect(save).toBeDisabled();
+  await tab("Ports et accès web").click();
+  await page.getByRole("button", { name: "Ajouter un port" }).click();
+  const port = page.getByRole("group", { name: "Port 2" });
+  await port.getByLabel("Port de l'application").fill("9000");
+  await port.getByLabel("Port du serveur").fill("5678"); // déjà pris par n8n
+  await page.getByRole("button", { name: "Prévisualiser les modifications" }).click();
+  await expect(dlg.getByText("5678", { exact: false }).first()).toBeVisible();
+  await dlg.getByRole("button", { name: /Utiliser le port/ }).click();
+  await expect(port.getByLabel("Port du serveur")).not.toHaveValue("5678");
+  await port.getByLabel("Port du serveur").fill("8765");
+  await tab("Variables d'environnement").click();
+  await expect(page.getByLabel("Valeur de APP_PASSWORD")).toHaveValue("••••••");
+  await page.getByRole("button", { name: "Importer un .env" }).click();
+  await dlg.getByLabel("Ou collez son contenu").fill("# essai\nEXTRA=\"bonjour le monde\"\nexport MODE=simple");
+  await dlg.getByRole("button", { name: "Importer", exact: true }).click();
+  await expect(page.getByLabel("Valeur de EXTRA")).toHaveValue("bonjour le monde");
+  await tab("Docker Compose").click();
+  const code = page.getByLabel("Fichier Docker Compose");
+  await expect(code).toHaveValue(/8765:9000/);
+  await expect(code).toHaveValue(/bonjour le monde/);
+  expect(await code.inputValue()).not.toContain("••••");
+  const text = await code.inputValue();
+  await code.fill(text.replace("services:", "services:\n  web: ["));
+  await expect(page.getByText(/^Ligne \d+/).first()).toBeVisible();
+  await expect(save).toBeDisabled();
+  await code.fill(text.replace("bonjour le monde", "depuis Compose"));
+  await expect(page.getByText("Fichier valide.")).toBeVisible();
+  await tab("Variables d'environnement").click();
+  await expect(page.getByLabel("Valeur de EXTRA")).toHaveValue("depuis Compose"); // une seule configuration pour le simple et l'expert
+  await save.click();
+  await dlg.getByText("Avant et après, en Compose").click();
+  await expect(dlg.locator(".diff .add").first()).toBeVisible();
+  if (process.env.CAPTURES) await page.screenshot({ path: `${process.env.CAPTURES}/apercu.png` });
+  for (const c of await dlg.locator("fieldset.ask input[type=checkbox]").all()) await c.check();
+  await dlg.getByRole("button", { name: "Appliquer maintenant" }).click();
+  await expect(page.getByText("Terminée", { exact: true }).first()).toBeVisible({ timeout: 40_000 });
+  await page.goto("/apps");
+  await page.getByRole("link", { name: "Appli de test" }).first().click();
+  await page.getByRole("link", { name: "Modifier la configuration" }).click();
+  await expect(page.getByText("Configuration personnalisée")).toBeVisible();
+  await tab("Historique").click();
+  await expect(page.getByText("Les conteneurs correspondent à ce que NEXUS affiche.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Restaurer la configuration précédente" })).toBeVisible();
+  await page.getByRole("button", { name: "Réinitialiser aux paramètres d'origine" }).click();
+  await expect(page.getByText("Paramètres d'origine chargés")).toBeVisible();
+  await tab("Variables d'environnement").click();
+  await expect(page.getByLabel("Valeur de EXTRA")).toHaveCount(0);
+  await page.getByRole("button", { name: "Annuler", exact: true }).click();
+  await expect(page.getByLabel("Valeur de EXTRA")).toHaveValue("depuis Compose");
+  expect(errors).toEqual([]);
+});
+
+for (const [name, width, height] of [["ordinateur", 1440, 900], ["tablette", 820, 1180], ["telephone", 390, 844]] as const) test(`modifier la configuration : toutes les rubriques, ${name}, clair et sombre`, async ({ page }) => {
+  test.setTimeout(120_000);
+  const errors = watch(page);
+  await login(page);
+  await page.goto("/apps");
+  await page.getByRole("link", { name: "Appli de test" }).first().click();
+  await expect(page.getByRole("link", { name: "Modifier la configuration" })).toBeVisible();
+  const base = `${new URL(page.url()).pathname}/config`;
+  for (const theme of ["light", "dark"] as const) {
+    await page.setViewportSize({ width, height });
+    await page.emulateMedia({ colorScheme: theme });
+    for (const u of ["", "?tab=ports&scan=1", "?tab=networks", "?tab=volumes", "?tab=env", "?tab=startup", "?tab=resources", "?tab=security", "?tab=compose", "?tab=history"]) {
+      await page.goto(base + u);
+      await expect(page.locator("main h1")).toBeVisible();
+      await page.waitForLoadState("networkidle");
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), `débordement ${name} ${u}`).toBeLessThanOrEqual(0);
+      expect(await page.evaluate(contrast), `contraste ${name} ${theme} ${u}`).toEqual([]);
+      if (process.env.CAPTURES) await page.screenshot({ path: `${process.env.CAPTURES}/${name}-${theme}-${u.replace(/\W+/g, "") || "general"}.png`, fullPage: true });
+    }
+  }
+  expect(errors).toEqual([]);
+});
+
 test("les conteneurs externes sont en lecture seule et l'adoption demande confirmation", async ({ page }) => {
   await login(page);
   await page.goto("/containers");
@@ -155,6 +240,23 @@ test("les conteneurs externes sont en lecture seule et l'adoption demande confir
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await row.getByRole("button", { name: "Journaux" }).click();
   await expect(page.getByRole("dialog")).toBeVisible();
+  await page.keyboard.press("Escape");
+  // Adoption avec le droit de modifier, puis page de configuration du conteneur
+  await row.getByRole("button", { name: "Adopter…" }).click();
+  await page.getByRole("checkbox", { name: /Me laisser aussi modifier/ }).check();
+  await page.getByRole("dialog").getByRole("textbox").fill("n8n");
+  await page.getByRole("button", { name: "Adopter ce conteneur" }).click();
+  await row.getByRole("link", { name: "Modifier" }).click();
+  await expect(page.getByRole("heading", { name: "Modifier n8n", level: 1 })).toBeVisible();
+  for (const n of ["Ports et accès web", "Réseaux", "Volumes et stockage", "Variables d'environnement", "Démarrage", "Ressources matérielles", "Docker Compose", "Historique"]) {
+    await page.getByRole("radio", { name: n, exact: true }).click();
+    await expect(page.locator("main [role=alert]"), n).toHaveCount(0);
+  }
+  await page.getByRole("radio", { name: "Démarrage", exact: true }).click();
+  await page.getByLabel("Dossier de travail").fill("/essai");
+  await page.getByRole("button", { name: "Enregistrer et appliquer" }).click();
+  await expect(page.getByRole("dialog").getByText("Le conteneur est recréé").first()).toBeVisible();
+  await page.keyboard.press("Escape");
 });
 
 test("utilisateurs, assistant sans IA, journal", async ({ page }) => {

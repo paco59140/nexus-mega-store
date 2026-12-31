@@ -246,6 +246,7 @@ async def stream(tid: str, request: Request, s: Services = Depends(svc), _: dict
 
 # Regroupement des actions du journal, pour les filtres du centre d'activité.
 GROUPS = {
+    "config": ["config", "configuration de Docker adoptée", "conteneur repris"],
     "install": ["install", "uninstall", "recover"], "control": ["start", "stop", "restart", "conteneur : start", "conteneur : stop", "conteneur : restart", "adoption", "fin d'adoption"], "update": ["update", "update-check"],
     "backup": ["backup", "planification de sauvegarde", "suppression de sauvegarde", "phrase de récupération définie"], "restore": ["restore", "move"], "sync": ["sync"],
     "security": ["refus de sécurité", "connexion", "consultation des secrets", "scan", "import du rapport de pare-feu", "création d'utilisateur", "modification d'utilisateur", "suppression d'utilisateur", "changement de mot de passe", "double authentification activée", "double authentification désactivée", "création du premier administrateur"],

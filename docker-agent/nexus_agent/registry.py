@@ -8,7 +8,7 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
-EMPTY = {"version": 1, "seq": 0, "containers": {}, "networks": {}, "volumes": {}, "images": {}, "adopted": {}, "flows": {}}
+EMPTY = {"version": 1, "seq": 0, "containers": {}, "networks": {}, "volumes": {}, "images": {}, "adopted": {}, "flows": {}, "external_ops": {}}
 
 
 class Registry:

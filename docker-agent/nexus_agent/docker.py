@@ -1,4 +1,5 @@
 """Client minimal de l'API Docker Engine (socket Unix ou transport injecté pour les tests)."""
+import base64
 import json
 from collections.abc import Iterator
 from urllib.parse import quote, unquote
@@ -62,6 +63,15 @@ class Docker:
 
     def get(self, path, /, **params):
         return self.call("GET", path, params=params)
+
+    def stat(self, cid: str, path: str) -> dict | None:
+        """Nature d'un chemin dans un conteneur, sans lire son contenu. None s'il n'existe pas."""
+        try:
+            r = self.http.request("HEAD", f"/containers/{quote(cid)}/archive", params={"path": path})
+        except httpx.HTTPError as e:
+            raise DockerError(503, f"moteur Docker injoignable : {e}") from e
+        raw = r.headers.get("x-docker-container-path-stat")
+        return json.loads(base64.b64decode(raw)) if r.status_code == 200 and raw else None
 
     def pull(self, image: str) -> Iterator[dict]:
         repo, tag = split_image(image)

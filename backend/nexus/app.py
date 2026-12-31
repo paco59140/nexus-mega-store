@@ -21,6 +21,7 @@ from .compose import ComposeError
 from .config import Config
 from .db import DB
 from .dossiers import Dossiers
+from .editeur import Editeur
 from .guard import Guard
 from .installer import InstallError, Installer
 from .monitor import Monitor
@@ -52,6 +53,7 @@ class Services:
     monitor: Monitor
     ai: Assistant
     shield: Shield | None = None
+    editeur: Editeur | None = None
 
 
 def host_allowed(cfg: Config, header: str) -> bool:
@@ -131,6 +133,7 @@ def make_services(cfg: Config, agent: Agent | None = None) -> Services:
     monitor = Monitor(db, agent, installer, tick)
     s = Services(cfg, db, agent, auth, tasks, catalog, guard, planner, installer, backups, Dossiers(cfg, db, agent, installer, backups), coffre, updates, monitor, Assistant(cfg, db, catalog, agent))
     s.shield = Shield(s)
+    s.editeur = Editeur(cfg, db, agent, guard, installer, backups)
     return s
 
 
@@ -207,6 +210,7 @@ def create_app(cfg: Config, services: Services | None = None, background: bool =
                 s.updates.recover(t)
                 s.backups.recover(t)
                 s.dossiers.recover(t)
+                s.editeur.recover(t)
                 s.installer.sync_network(t.log)
                 heavy(s, "refresh_states", t=t)
                 if n := lab.load(s.db, s.catalog):
@@ -268,8 +272,8 @@ def create_app(cfg: Config, services: Services | None = None, background: bool =
     for cls, code in ((PlanError, 422), (ComposeError, 422), (BackupError, 409), (VaultError, 409), (InstallError, 409), (KeyError, 404), (UnsafeURL, 422), (FetchError, 502)):
         app.add_exception_handler(cls, lambda _, e, code=code: err(code, e))
 
-    from .api import account, catalog, docker, installs, system
-    for m in (account, catalog, docker, installs, system):
+    from .api import account, catalog, config, docker, installs, system
+    for m in (config, account, catalog, docker, installs, system):
         app.include_router(m.router, prefix="/api")
 
     @app.get("/api/openapi.json", include_in_schema=False)

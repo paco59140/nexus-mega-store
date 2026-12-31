@@ -72,6 +72,7 @@ def control(c: str, action: str, s: Services = Depends(svc), u: dict = operator)
 
 class Adopt(BaseModel):
     confirm: str = Field(max_length=128)
+    edit: bool = False
 
 
 @router.get("/docker/containers/{c}/adoption")
@@ -92,13 +93,13 @@ def adoption(c: str, s: Services = Depends(svc), _: dict = admin):
         warn.append("Il a accès au socket Docker.")
     if d["network_mode"] == "host":
         warn.append("Il utilise le réseau du serveur.")
-    return {"container": x, "detail": d, "warnings": warn, "allowed": x["can_adopt"], "scope": "Démarrer, arrêter et redémarrer uniquement. Ni suppression, ni recréation, ni mise à jour."}
+    return {"container": x, "detail": d, "warnings": warn, "allowed": x["can_adopt"], "scope": "Démarrer, arrêter et redémarrer uniquement. Ni suppression, ni recréation, ni mise à jour.", "edit_scope": "Modifier aussi sa configuration. Il est alors recréé à chaque changement ; l'ancien conteneur est gardé, arrêté, et revient seul en cas d'échec."}
 
 
 @router.post("/docker/containers/{c}/adopt/confirm")
 def adopt(c: str, body: Adopt, s: Services = Depends(svc), u: dict = admin):
-    r = s.agent.call("POST", "/v1/adopt", {"name": cid(c), "confirm": body.confirm})
-    s.db.audit(u["username"], "adoption", c)
+    r = s.agent.call("POST", "/v1/adopt", {"name": cid(c), "confirm": body.confirm, "edit": body.edit})
+    s.db.audit(u["username"], "adoption", c, detail="avec modification" if body.edit else "")
     return r
 
 

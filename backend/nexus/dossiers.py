@@ -4,6 +4,7 @@ import re
 import time
 from urllib.parse import quote
 
+from . import edition
 from .agent import AgentError
 from .installer import InstallError
 from .models import Manifest
@@ -58,13 +59,14 @@ class Dossiers:
         o["saved_paths"] = sorted(saved)
         if n := nested(plan["mounts"]):
             raise InstallError(f"deux dossiers de l'application seraient l'un dans l'autre : {n[0]} et {n[1]}")
-        for s in plan["services"]:
+        for s in edition.all_specs(plan):
             for x in s["mounts"]:
                 if x["type"] == "bind" and under(x["source"], old):
                     x["source"] = new + x["source"][len(old):]
         moved = [x for x in plan["mounts"] if x["type"] == "bind" and x["key"] in o["paths"] and under(x["source"], new)]
         plan["shared"] = [x for x in plan.get("shared") or [] if x["key"] not in {m["key"] for m in moved} and x["key"] in o["paths"]] + [{"path": x["source"], "service": x["service"], "key": x["key"], "read_only": x["read_only"], "personal": bool(x["user_path"])} for x in moved]
         plan["dirs"] = [d for d in plan["dirs"] if not under(d["path"], old)]
+        edition.rebase(plan)
         return old, new, plan
 
     def check(self, inst: str, key: str, path: str, mode: str) -> dict:

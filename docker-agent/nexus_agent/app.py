@@ -8,7 +8,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from .config import AgentConfig
 from .docker import Docker, DockerError
 from .engine import Engine
-from .models import INSTANCE, Adopt, ContainerCreate, FlowPlan, Folder, FolderPath, ImageRef, Links, NetworkCreate, PrepareDirs, Probe, Rename, VolumeCreate
+from .models import INSTANCE, Adopt, Claim, ContainerCreate, DryRun, ExternalEdit, FlowPlan, Folder, FolderPath, ImageRef, Links, NetLink, NetworkCreate, PathStat, PrepareDirs, Probe, Rename, Resources, Unlink, VolumeCreate
 from .policy import PolicyError, check_registry
 from pydantic import BaseModel
 import re
@@ -74,6 +74,50 @@ def create_app(cfg: AgentConfig, engine: Engine | None = None) -> FastAPI:
     @app.post("/v1/containers/{cid}/rename", dependencies=v1)
     def rename(cid: str, body: Rename):
         return e.rename(cid, body.name)
+
+    @app.post("/v1/check/container", dependencies=v1)
+    def can_create(body: DryRun):
+        return e.can_create(body.spec, body.replaces)
+
+    @app.get("/v1/containers/{cid}/spec", dependencies=v1)
+    def spec_(cid: str):
+        return e.spec(cid)
+
+    @app.get("/v1/containers/{cid}/scan", dependencies=v1)
+    def scan_ports(cid: str):
+        return e.listen(cid)
+
+    @app.get("/v1/containers/{cid}/unsaved", dependencies=v1)
+    def unsaved(cid: str):
+        return e.unsaved(cid)
+
+    @app.post("/v1/containers/{cid}/stat", dependencies=v1)
+    def stat(cid: str, body: PathStat):
+        return e.stat(cid, body.path)
+
+    @app.post("/v1/containers/{cid}/update", dependencies=v1)
+    def update(cid: str, body: Resources):
+        return e.update(cid, body)
+
+    @app.post("/v1/containers/{cid}/connect", dependencies=v1)
+    def connect(cid: str, body: NetLink):
+        return e.connect(cid, body)
+
+    @app.post("/v1/containers/{cid}/disconnect", dependencies=v1)
+    def disconnect(cid: str, body: Unlink):
+        return e.disconnect(cid, body.name)
+
+    @app.post("/v1/containers/{cid}/edit", dependencies=v1)
+    def external_edit(cid: str, body: ExternalEdit):
+        return e.external_edit(cid, body)
+
+    @app.get("/v1/hardware", dependencies=v1)
+    def hardware():
+        return e.hardware()
+
+    @app.post("/v1/apps/{instance}/claim", dependencies=v1)
+    def claim(instance: str, body: Claim):
+        return e.claim(inst(instance), body.service, body.confirm)
 
     @app.post("/v1/containers/{cid}/{action}", dependencies=v1)
     def control(cid: str, action: str):
@@ -198,7 +242,7 @@ def create_app(cfg: AgentConfig, engine: Engine | None = None) -> FastAPI:
 
     @app.post("/v1/adopt", dependencies=v1)
     def adopt(body: Adopt):
-        return e.adopt(body.name, body.confirm)
+        return e.adopt(body.name, body.confirm, body.edit)
 
     @app.delete("/v1/adopt/{name}", dependencies=v1)
     def release(name: str):

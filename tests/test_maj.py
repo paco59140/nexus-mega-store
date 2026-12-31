@@ -34,21 +34,21 @@ class Boite:
             shutil.copy(f, src / "nexus/scripts")
         shutil.copy(ROOT / "tests/docker_factice.py", src / "stub/docker")
         compose = "services:\n" + "".join(f"  {s}:\n    image: nexus-mega-store/{s}:@V@\n" for s in ("frontend", "backend", "docker-agent"))
-        (src / "nexus/docker-compose.yml").write_text(compose.replace("@V@", "1.2.1"), newline="\n")
+        (src / "nexus/docker-compose.yml").write_text(compose.replace("@V@", "1.2.2"), newline="\n")
         (src / "nexus/.env").write_text("NEXUS_UID=0\nNEXUS_GID=0\nNEXUS_BIND_IP=127.0.0.1\nNEXUS_PORT=1\n", newline="\n")
         (src / "stub/curl").write_text("#!/bin/sh\nexit 0\n", newline="\n")
         (src / "stub/df").write_text('#!/bin/sh\necho h\nif [ -f "$STUB/panne-disque" ]; then echo "x 1 1 1000 99% /"; else echo "x 1 1 99999999 1% /"; fi\n', newline="\n")
         ids = {s: f"sha256:{s}-111" for s in ("frontend", "backend", "docker-agent")}
-        (src / "stub/docker.json").write_text(json.dumps({"marche": True, "conteneurs": ids, "tags": {f"nexus-mega-store/{s}:1.2.1": i for s, i in ids.items()}, "versions": {i: "1.2.1" for i in ids.values()}}))
+        (src / "stub/docker.json").write_text(json.dumps({"marche": True, "conteneurs": ids, "tags": {f"nexus-mega-store/{s}:1.2.2": i for s, i in ids.items()}, "versions": {i: "1.2.2" for i in ids.values()}}))
         with zipfile.ZipFile(src / "paquet/programme.zip", "w") as z:
-            z.writestr("nexus-mega-store/docker-compose.yml", compose.replace("@V@", "1.2.2"))
-            z.writestr("nexus-mega-store/backend/nexus/__init__.py", '__version__ = "1.2.2"\n')
+            z.writestr("nexus-mega-store/docker-compose.yml", compose.replace("@V@", "1.2.3"))
+            z.writestr("nexus-mega-store/backend/nexus/__init__.py", '__version__ = "1.2.3"\n')
             z.writestr("nexus-mega-store/nouveau/dossier/f.txt", "neuf")
             for f in src.glob("nexus/scripts/*"):
                 z.writestr(f"nexus-mega-store/scripts/{f.name}", f.read_bytes())
         tar = shutil.make_archive(str(tmp / "colis"), "tar", src)
         r = linux(f"mkdir {self.d} && cd {self.d} && tar -xf - && chmod 755 stub/* && printf x | gzip > paquet/images.tar.gz && cd paquet && sha256sum programme.zip images.tar.gz > SHA256SUMS && cd ../nexus && mkdir -p data/nexus data/agent "
-                  "&& python3 -c \"import sqlite3; c=sqlite3.connect('data/nexus/nexus.db'); c.execute('create table temoin(x)'); c.execute('insert into temoin values(42)'); c.execute('pragma user_version=5'); c.commit()\"", Path(tar).read_bytes())
+                  "&& python3 -c \"import sqlite3; c=sqlite3.connect('data/nexus/nexus.db'); c.execute('create table temoin(x)'); c.execute('insert into temoin values(42)'); c.execute('pragma user_version=6'); c.commit()\"", Path(tar).read_bytes())
         assert r.returncode == 0, r.out
 
     def sh(self, script):
@@ -72,7 +72,7 @@ class Boite:
         return json.loads(r[0])["version"], *map(int, r[1].split()), r[2].split(":")[1]
 
 
-AVANT, APRES = ("1.2.1", 5, 42, "1.2.1"), ("1.2.2", 6, 42, "1.2.2")
+AVANT, APRES = ("1.2.2", 6, 42, "1.2.2"), ("1.2.3", 7, 42, "1.2.3")
 
 
 @pytest.fixture
@@ -105,7 +105,7 @@ def test_1_paquet_abime_refuse_avant_toute_modification(b, casse):
 def test_2_3_4_9_echec_de_la_nouvelle_version_et_retour_verifie(b, panne):
     """Image Docker absente ou illisible, conversion de la base interrompue, version incompatible, test de santé raté."""
     r = b.maj(panne)
-    assert r.returncode == 1 and "retour à la version 1.2.1 vérifié" in r.out and "RÉUSSIE" not in r.out, r.out
+    assert r.returncode == 1 and "retour à la version 1.2.2 vérifié" in r.out and "RÉUSSIE" not in r.out, r.out
     assert b.etats[-2:] == ["ROLLBACK_STARTED", "ROLLBACK_VERIFIED"] and b.service() == AVANT
 
 
@@ -164,5 +164,5 @@ def test_restauration_ratee_remet_la_base_d_avant(b):
     b.sh("python3 -c \"import sqlite3; c=sqlite3.connect('data/nexus/nexus.db'); c.execute('update temoin set x=43'); c.commit()\"; touch ../stub/panne-sante-partout")
     r = b.sh(f"sh scripts/restore.sh {d} --oui")
     b.sh("rm ../stub/panne-*")
-    assert r.returncode != 0 and "RESTAURATION ÉCHOUÉE" in r.out and b.service() == ("1.2.1", 5, 43, "1.2.1")
+    assert r.returncode != 0 and "RESTAURATION ÉCHOUÉE" in r.out and b.service() == ("1.2.2", 6, 43, "1.2.2")
     assert b.sh(f"sh scripts/restore.sh {d} --oui").returncode == 0 and b.service() == AVANT

@@ -48,7 +48,7 @@ test("les 22 entrées du menu existent, en français et en anglais", async () =>
   const names = () => [...nav.ownerDocument.querySelectorAll("aside nav a")].map((a) => a.textContent);
 expect(names()).toEqual(["Accueil", "Catalogue", "Catégories", "Populaires", "Nouveautés", "Récemment mises à jour", "Applications certifiées", "Favoris", "Comparateur", "Tableau de bord", "Applications installées", "Centre Docker", "Mises à jour", "Sauvegardes", "Assistant IA", "Laboratoire", "Sécurité", "Réseau", "Activité", "Sources", "Paramètres", "Aide"]);
   expect(screen.getByText("Page introuvable")).toBeTruthy();
-  expect(nav.ownerDocument.querySelector("aside footer")!.textContent).toContain("NEXUS MEGA STORE V1.2.2UNIVERSAL EXPRESS EDITION.");
+  expect(nav.ownerDocument.querySelector("aside footer")!.textContent).toContain("NEXUS MEGA STORE V1.2.3UNIVERSAL DOCKER EDITOR.");
   setLang("en");
   await waitFor(() => expect(names()[10]).toBe("Installed apps"));
 });

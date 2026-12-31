@@ -101,6 +101,11 @@ MIGRATIONS = [
     CREATE TABLE destinations(id TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN('folder','sftp','s3')), name TEXT NOT NULL, config TEXT NOT NULL, secret TEXT NOT NULL DEFAULT '', enabled INTEGER NOT NULL DEFAULT 1, keep INTEGER NOT NULL DEFAULT 5, created REAL NOT NULL, checked REAL, error TEXT NOT NULL DEFAULT '');
     CREATE TABLE copies(backup_id TEXT NOT NULL, destination_id TEXT NOT NULL REFERENCES destinations(id) ON DELETE CASCADE, name TEXT NOT NULL, size INTEGER NOT NULL, sha256 TEXT NOT NULL, at REAL NOT NULL, verified REAL, PRIMARY KEY(backup_id, destination_id));
     """,
+    # 7 : V1.2.3, historique des configurations. « custom » est chiffré : il contient les secrets de la version gardée.
+    """
+    CREATE TABLE config_history(id INTEGER PRIMARY KEY, install_id TEXT NOT NULL, at REAL NOT NULL, user TEXT, kind TEXT NOT NULL, ok INTEGER NOT NULL, changes TEXT NOT NULL, custom TEXT NOT NULL DEFAULT '', detail TEXT NOT NULL DEFAULT '');
+    CREATE INDEX config_history_install ON config_history(install_id, id);
+    """,
 ]
 
 

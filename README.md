@@ -1,7 +1,7 @@
-# NEXUS MEGA STORE V1.2.2 — UNIVERSAL EXPRESS EDITION
+# NEXUS MEGA STORE V1.2.3 — UNIVERSAL DOCKER EDITOR
 *English version: [README.en.md](README.en.md)*
 
-Magasin d'applications Docker auto-hébergé : catalogues publics réunis en un seul, installations guidées, sauvegardes chiffrées, mises à jour avec retour arrière, assistant et surveillance. Interface en français et en anglais, sur ordinateur, tablette et téléphone.
+Magasin d'applications Docker auto-hébergé : catalogues publics réunis en un seul, installations guidées, modification complète de la configuration Docker après installation, sauvegardes chiffrées, mises à jour avec retour arrière, assistant et surveillance. Interface en français et en anglais, sur ordinateur, tablette et téléphone.
 
 > **État : version candidate.** Essayée avec un vrai Docker sous Debian 13 (AMD64). Les images ARM64 ont seulement démarré sous émulation. Licence : **AGPL-3.0** (voir `LICENSE`).
 
@@ -13,7 +13,7 @@ Il faut Linux, Docker 24 et Docker Compose 2.17 au minimum, 5 Go libres.
     sh scripts/https.sh --activer      # facultatif : HTTPS avec une autorité locale
     sudo sh scripts/gardien.sh         # facultatif, UGREEN : règles de pare-feu, après confirmation
 
-Guide : `docs/INSTALLATION.md`. Mise à jour depuis la V1.2.1 : `docs/MISE_A_JOUR.md`. Retrait : `sh scripts/uninstall.sh` (vos applications et vos données restent).
+Guide : `docs/INSTALLATION.md`. Mise à jour depuis la V1.2.2 : `docs/MISE_A_JOUR.md`. Retrait : `sh scripts/uninstall.sh` (vos applications et vos données restent).
 
 ![Catalogue](docs/catalogue.png)
 

@@ -36,7 +36,35 @@ class Healthcheck(Strict):
     start_period: float = 0
 
 
-class ContainerCreate(Strict):
+class NetLink(Strict):
+    """Réseau supplémentaire. « foreign » : réseau d'une autre application ou d'un autre outil, demandé explicitement."""
+    name: str = Field(pattern=NAME)
+    ip: str = ""
+    aliases: list[str] = Field(default=[], max_length=20)
+    foreign: bool = False
+
+    @field_validator("aliases")
+    @classmethod
+    def names(cls, v):
+        if any(not re.fullmatch(NAME, x) for x in v):
+            raise ValueError("alias réseau invalide")
+        return v
+
+
+class Resources(Strict):
+    """Limites que Docker sait changer sans recréer le conteneur. 0 : aucune limite demandée."""
+    memory: int = Field(default=0, ge=0, le=1 << 46)
+    memory_reservation: int = Field(default=0, ge=0, le=1 << 46)
+    memory_swap: int = Field(default=0, ge=-1, le=1 << 46)
+    cpus: float = Field(default=0, ge=0, le=1024)
+    cpuset: str = Field(default="", pattern=r"^(\d{1,4}(-\d{1,4})?(,\d{1,4}(-\d{1,4})?)*)?$")
+    cpu_shares: int = Field(default=0, ge=0, le=262144)
+    pids_limit: int = Field(default=0, ge=0, le=65535)
+    restart: Literal["no", "always", "unless-stopped", "on-failure"] = "unless-stopped"
+    restart_retries: int = Field(default=0, ge=0, le=1000)
+
+
+class ContainerCreate(Resources):
     instance: str = Field(pattern=INSTANCE)
     service: str = Field(pattern=NAME)
     name: str = Field(pattern=NAME)
@@ -51,7 +79,13 @@ class ContainerCreate(Strict):
     ip: str = ""
     aliases: list[str] = []
     network_mode: Literal["", "host", "none"] = ""
-    restart: Literal["no", "always", "unless-stopped", "on-failure"] = "unless-stopped"
+    networks: list[NetLink] = Field(default=[], max_length=10)
+    dns: list[str] = Field(default=[], max_length=5)
+    dns_search: list[str] = Field(default=[], max_length=10)
+    group_add: list[str] = Field(default=[], max_length=20)
+    gpus: str = Field(default="", pattern=r"^(all|[1-9]\d?)?$")
+    stop_timeout: int | None = Field(default=None, ge=0, le=3600)
+    stop_signal: str = Field(default="", pattern=r"^([A-Z0-9+]{1,20})?$")
     user: str = ""
     working_dir: str = ""
     hostname: str = ""
@@ -64,7 +98,6 @@ class ContainerCreate(Strict):
     ulimits: dict[str, list[int]] = {}
     extra_hosts: list[str] = []
     shm_size: int = 0
-    memory: int = 0
     init: bool = False
     read_only: bool = False
     tty: bool = False
@@ -173,3 +206,42 @@ class Rename(Strict):
 class Adopt(Strict):
     name: str = Field(pattern=NAME)
     confirm: str
+    # Vrai : la personne accepte aussi que NEXUS recrée ce conteneur avec une autre configuration.
+    edit: bool = False
+
+
+class Claim(Strict):
+    service: str = Field(pattern=NAME)
+    confirm: str
+
+
+class Unlink(Strict):
+    name: str = Field(pattern=NAME)
+
+
+class PathStat(Strict):
+    path: str = Field(max_length=1000)
+
+
+class DryRun(Strict):
+    spec: ContainerCreate
+    replaces: str = Field(default="", max_length=128)
+
+
+class ExternalEdit(Resources):
+    """Nouvelle configuration d'un conteneur externe adopté. Ce que ce modèle ne connaît pas est repris tel quel de Docker."""
+    confirm: str
+    dry: bool = False  # contrôles seulement
+    environment: dict[str, str] = {}
+    command: list[str] | None = None
+    entrypoint: list[str] | None = None
+    ports: list[Port] = Field(default=[], max_length=300)
+    mounts: list[Mount] = []
+    networks: list[NetLink] = Field(default=[], max_length=10)
+    dns: list[str] = Field(default=[], max_length=5)
+    dns_search: list[str] = Field(default=[], max_length=10)
+    extra_hosts: list[str] = []
+    user: str = ""
+    working_dir: str = ""
+    stop_timeout: int | None = Field(default=None, ge=0, le=3600)
+    grants: list[str] = []

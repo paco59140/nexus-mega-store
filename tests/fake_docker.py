@@ -1,5 +1,6 @@
 """Moteur Docker simulé, au niveau de l'API HTTP. Sert aux tests automatisés sans Docker.
 Il ne remplace pas les essais réels : ceux-ci sont dans tests/integration."""
+import base64
 import io
 import json
 import re
@@ -24,8 +25,13 @@ class FakeDocker:
         self.dossier: dict[str, dict] = {}  # réponses de l'outil des dossiers, simulé : le vrai est essayé dans tests/reel
         self.dossiers: list[tuple[str, ...]] = []
         self.fail_pull: set[str] = set()
+        self.listen: dict[str, list] = {}  # image -> ports écoutés, réponse de l'outil de détection
+        self.written: dict[str, list[str]] = {}  # image -> fichiers écrits hors volume
+        self.present: set[str] = set()     # chemins présents dans toutes les images
+        self.fail_start: set[str] = set()  # noms dont le démarrage échoue une fois
         self.crash: set[str] = set()       # images dont le conteneur s'arrête aussitôt
         self.unhealthy: set[str] = set()   # images dont le test de santé échoue
+        self.sick = "starting"             # état annoncé pour elles
         self.files: dict[str, bytes] = {}  # source de montage -> contenu
         self.calls: list[tuple[str, str]] = []
         self.networks["bridge"] = {"Id": "b" * 64, "Name": "bridge", "Driver": "bridge", "Scope": "local", "Internal": False, "Labels": {}, "IPAM": {"Config": [{"Subnet": "172.17.0.0/16"}]}}
@@ -39,7 +45,7 @@ class FakeDocker:
         self.images.setdefault(image, {"Id": "sha256:" + self.id(), "User": ""})
         self.containers[cid] = {"Id": cid, "Name": "/" + name, "Config": {"Image": image, "Labels": labels or {}, "Env": ["DB_PASSWORD=ultra-secret-externe", "MODE=prod"], "Cmd": None},
                                 "HostConfig": {"PortBindings": {f"{c}/tcp": [{"HostIp": "", "HostPort": str(h)}] for h, c in (ports or {}).items()}, "NetworkMode": "bridge"}, "State": {"Status": state, "Running": state == "running", "ExitCode": 0},
-                                "Mounts": mounts or [], "Networks": {"bridge": {}}, "RestartCount": 0}
+                                "Mounts": mounts or [], "Networks": {"bridge": {}}, "RestartCount": 0, "Image": self.images[image]["Id"], "NetworkSettings": {"Networks": {"bridge": {}}}}
         return cid
 
     def find(self, key):
@@ -57,6 +63,9 @@ class FakeDocker:
 
     def tool(self, c: dict, note: bool = True) -> dict | None:
         cmd = c["Config"].get("Cmd") or []
+        if cmd and str(cmd[-1]).endswith("scan.py"):
+            who = self.find(str(c["HostConfig"].get("NetworkMode", "")).removeprefix("container:"))
+            return {"scan": self.listen.get(who["Config"]["Image"], [])}
         if len(cmd) < 5 or not str(cmd[2]).endswith("dossier.py"):
             return None
         if note:
@@ -84,7 +93,7 @@ class FakeDocker:
             return _json([{"Id": i["Id"], "RepoTags": [n], "RepoDigests": [f"{n.split(':')[0]}@sha256:{i['Id'][-8:]}"], "Size": 1000, "Created": 1} for n, i in self.images.items()])
         if (x := re.fullmatch(r"/images/(.+)/json", path)):
             i = self.images.get(unquote(x[1]))
-            return _json({"Id": i["Id"], "Architecture": "amd64", "Size": 1, "Config": {"User": i["User"], "Volumes": i.get("Volumes")}, "RepoDigests": [f"x@sha256:{i['Id'][-8:]}"]}) if i else _json({"message": "No such image"}, 404)
+            return _json({"Id": i["Id"], "Architecture": "amd64", "Size": 1, "Config": {"User": i["User"], "Volumes": i.get("Volumes"), **i.get("Config", {})}, "RepoDigests": [f"x@sha256:{i['Id'][-8:]}"]}) if i else _json({"message": "No such image"}, 404)
         if (x := re.fullmatch(r"/images/(.+)", path)) and m == "DELETE":
             return _json([{}]) if self.images.pop(unquote(x[1]), None) else _json({"message": "No such image"}, 404)
         if path == "/networks" and m == "GET":
@@ -92,6 +101,17 @@ class FakeDocker:
         if path == "/networks/create":
             self.networks[body["Name"]] = {"Id": self.id(), "Scope": "local", **body}
             return _json({"Id": self.networks[body["Name"]]["Id"]}, 201)
+        if (x := re.fullmatch(r"/networks/([^/]+)/(connect|disconnect)", path)):
+            n = next((n for n in self.networks.values() if x[1] in (n["Id"], n["Name"])), None)
+            c = self.find(body["Container"])
+            if not n or not c:
+                return _json({"message": "not found"}, 404)
+            for d in (c["Networks"], c["NetworkSettings"]["Networks"]):
+                if x[2] == "connect":
+                    d[n["Name"]] = body.get("EndpointConfig") or {}
+                else:
+                    d.pop(n["Name"], None)
+            return httpx.Response(200)
         if (x := re.fullmatch(r"/networks/(.+)", path)):
             n = next((n for n in self.networks.values() if x[1] in (n["Id"], n["Name"])), None)
             if not n:
@@ -146,6 +166,18 @@ class FakeDocker:
                 return httpx.Response(204)
             if act == "json":
                 return _json(c)
+            if act == "changes":
+                return _json([{"Path": p, "Kind": 1} for p in self.written.get(c["Config"]["Image"], [])])
+            if act == "archive" and m == "HEAD":
+                if q["path"] not in self.present:
+                    return httpx.Response(404)
+                return httpx.Response(200, headers={"X-Docker-Container-Path-Stat": base64.b64encode(json.dumps({"name": "x", "mode": 1 << 31}).encode()).decode()})
+            if act == "update":
+                c["HostConfig"] |= {k: v for k, v in body.items() if v}
+                return _json({"Warnings": []})
+            if act == "start" and c["Name"][1:] in self.fail_start:
+                self.fail_start.discard(c["Name"][1:])
+                return _json({"message": "panne simulée au démarrage"}, 500)
             if act == "start":
                 for k, bs in c["HostConfig"].get("PortBindings", {}).items():
                     for b in bs:
@@ -160,7 +192,7 @@ class FakeDocker:
                 bad = img in self.crash
                 c["State"] = {"Status": "exited" if bad else "running", "Running": not bad, "ExitCode": 1 if bad else 0}
                 if c["Config"].get("Healthcheck"):
-                    c["State"]["Health"] = {"Status": "starting" if img in self.unhealthy else "healthy", "Log": [{"Output": "connexion refusée"}]}
+                    c["State"]["Health"] = {"Status": self.sick if img in self.unhealthy else "healthy", "Log": [{"Output": "connexion refusée"}]}
                 return httpx.Response(204)
             if act in ("stop", "restart"):
                 c["State"] = {"Status": "exited" if act == "stop" else "running", "Running": act != "stop", "ExitCode": 0}
@@ -169,7 +201,7 @@ class FakeDocker:
                 c["Name"] = "/" + q["name"]
                 return httpx.Response(204)
             if act == "logs" and (r := self.tool(c, False)) is not None:
-                line = ("2026-01-01T00:00:00Z NEXUS-DOSSIER " + json.dumps(r) + "\n").encode()
+                line = ("2026-01-01T00:00:00Z " + ("NEXUS-SCAN " + json.dumps({"ports": r["scan"]}) if "scan" in r else "NEXUS-DOSSIER " + json.dumps(r)) + "\n").encode()
                 return httpx.Response(200, content=b"\x01\0\0\0" + len(line).to_bytes(4, "big") + line, headers={"content-type": "application/vnd.docker.multiplexed-stream"})
             if act == "logs":
                 line = b"2026-01-01T00:00:00Z demarrage password=" + next((e.split("=", 1)[1] for e in c["Config"].get("Env") or [] if "PASSWORD" in e), "").encode() + b"\n"
@@ -187,7 +219,9 @@ class FakeDocker:
                     with tarfile.open(fileobj=io.BytesIO(r.read()), mode="r|") as t:
                         for i in t:
                             if i.isfile():
-                                self.files[key] = t.extractfile(i).read()
+                                top = (q["path"].rstrip("/") + "/" + i.name.split("/")[0])
+                                at = next((mm for mm in c["Mounts"] if mm["Destination"] == top), mt)  # plusieurs montages dans le même dossier
+                                self.files[at["Name"] or at["Source"]] = t.extractfile(i).read()
                     return httpx.Response(200)
                 buf = io.BytesIO()
                 with tarfile.open(fileobj=buf, mode="w") as t:

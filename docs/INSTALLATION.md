@@ -1,4 +1,4 @@
-# Installer NEXUS MEGA STORE V1.2.2
+# Installer NEXUS MEGA STORE V1.2.3
 Version candidate, essayée avec un vrai Docker sous Debian 13 AMD64.
 
 ### Ce qu'il faut
@@ -7,7 +7,7 @@ Linux en AMD64 ou ARM64, Docker 24 et Compose 2.17 au minimum, 5 Go libres, un c
 | Système | Ce que je peux affirmer |
 |---|---|
 | Debian 13, AMD64 | Essayé avec un vrai Docker |
-| UGOS Pro, AMD64 | V1.2.1 en service sur un NAS UGREEN ; V1.2.2 essayée sous Debian seulement |
+| UGOS Pro, AMD64 | V1.2.3 en service sur un NAS UGREEN, sans toutes les vérifications |
 | ARM64 | Images construites et démarrées sous émulation, jamais sur un vrai appareil |
 | Ubuntu, Raspberry Pi OS, OpenMediaVault, Unraid, TrueNAS SCALE, CasaOS | Prévu, **non essayé** |
 | Synology DSM, QNAP | Non essayé. La version de Docker fournie peut être trop ancienne : le contrôle le dira |

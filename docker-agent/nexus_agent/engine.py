@@ -14,6 +14,7 @@ from urllib.parse import quote
 from . import __version__, host, policy
 from .config import SYSTEM_DIRS, AgentConfig
 from .docker import Docker, DockerError
+from .edition import Edition, device_requests, limits, restart
 from .models import NAME, ContainerCreate, NetworkCreate, PrepareDirs, VolumeCreate
 from .network import FirewallPlan
 from .policy import CORE, INSTANCE, MANAGED, OWNER, SERVICE, PolicyError
@@ -62,7 +63,9 @@ for a in sys.argv[1:]:
     print('NEXUS-LINK',a,r)"""
 
 
-class Engine:
+class Engine(Edition):
+    SECRETISH = SECRETISH
+
     def __init__(self, cfg: AgentConfig, docker: Docker, fs_prefix: str = ""):
         self.cfg, self.d = cfg, docker
         self.fs_prefix = fs_prefix  # uniquement pour les tests hors Linux
@@ -127,6 +130,8 @@ class Engine:
                     self.reg.drop("networks", i)
                 except DockerError:
                     pass
+            for i in list(self.reg.data["external_ops"]):  # modification d'un conteneur externe coupée par un arrêt
+                self._external_back(i)
 
     def _create(self, kind: str, path: str, body: dict, info: dict, params=None) -> dict:
         """Création suivie : le jeton est noté avant l'appel, l'identifiant de Docker juste après."""
@@ -213,7 +218,7 @@ class Engine:
                 "mounts": [{"type": m.get("Type"), "name": m.get("Name", ""), "source": m.get("Source", ""), "target": m.get("Destination")} for m in c.get("Mounts") or []],
                 "instance": self.reg.get("containers", c["Id"]).get("instance", ""),
                 "service": self.reg.get("containers", c["Id"]).get("service") or labels.get("com.docker.compose.service", ""),
-                **policy.classify(self.cfg, name, labels, self.reg.owns("adopted", c["Id"]), self.reg.owns("containers", c["Id"])),
+                **policy.classify(self.cfg, name, labels, self.reg.owns("adopted", c["Id"]), self.reg.owns("containers", c["Id"])), "can_edit": bool(self.reg.get("adopted", c["Id"]).get("edit")),
             })
         return sorted(out, key=lambda x: x["name"])
 
@@ -294,7 +299,7 @@ class Engine:
 
     def host(self) -> dict:
         n = self.cfg.host_net_dir
-        return {"listening": host.listening(n), "reserved": self.configured_ports(), "interfaces": host.interfaces(n), "routes": host.routes(n), "resources": {**host.resources(self.fs_prefix + self.cfg.apps_root), **host.vitals(n)}}
+        return {"listening": host.listening(n), "reserved": self.configured_ports(), "interfaces": host.interfaces(n), "addresses": host.addresses(n), "routes": host.routes(n), "resources": {**host.resources(self.fs_prefix + self.cfg.apps_root), **host.vitals(n)}}
 
     def configured_ports(self) -> list[dict]:
         """Ports déclarés par les conteneurs arrêtés : ils seront repris à leur redémarrage."""
@@ -377,9 +382,9 @@ class Engine:
             if m.get("Type") == "bind" and policy.under(m.get("Source", ""), policy.app_dir(self.cfg, inst)):
                 self._no_symlink(m["Source"])
 
-    def _binds(self) -> list[tuple[str, bool]]:
-        """Dossiers montés par les applications de NEXUS, avec leur droit d'écriture."""
-        return [(m["Source"], m.get("RW") is not False) for c in self.d.get("/containers/json", all=1) if self.reg.owns("containers", c["Id"]) for m in c.get("Mounts") or [] if m.get("Type") == "bind" and m.get("Source", "").startswith("/")]
+    def _binds(self, skip: str = "") -> list[tuple[str, bool]]:
+        """Dossiers montés par les applications de NEXUS, avec leur droit d'écriture. Un conteneur mis de côté pendant sa modification est arrêté et ne compte plus."""
+        return [(m["Source"], m.get("RW") is not False) for c in self.d.get("/containers/json", all=1) if self.reg.owns("containers", c["Id"]) and c["Names"][0].lstrip("/") != (skip or None) and not (c["Names"][0].endswith("-avant") and c.get("State") != "running") for m in c.get("Mounts") or [] if m.get("Type") == "bind" and m.get("Source", "").startswith("/")]
 
     def _check_subnet(self, subnet: str) -> None:
         used = [x["Subnet"] for n in self.d.get("/networks") for x in (n.get("IPAM") or {}).get("Config") or [] if x.get("Subnet")]
@@ -403,12 +408,13 @@ class Engine:
         self.journal("supprimé", "containers", c["Name"].lstrip("/"), inst)
         return {"ok": True}
 
-    def create_container(self, spec: ContainerCreate) -> dict:
+    def _check_spec(self, spec: ContainerCreate, replaces: str = "") -> list:
+        """Tous les refus possibles, avant la moindre écriture. Retourne les réseaux supplémentaires, déjà contrôlés."""
         policy.check_container(self.cfg, spec)
         if spec.instance in TOOLS:
             raise PolicyError("nom d'application réservé")
         self.ready()
-        policy.check_nested([(policy.norm(m.source), not m.read_only) for m in spec.mounts if m.type == "bind" and m.source not in policy.READONLY_HOST_FILES and not m.source.endswith("docker.sock")], self._binds())
+        policy.check_nested([(policy.norm(m.source), not m.read_only) for m in spec.mounts if m.type == "bind" and m.source not in policy.READONLY_HOST_FILES and not m.source.endswith("docker.sock")], self._binds(replaces))
         for m in spec.mounts:
             if m.type == "bind" and policy.under(m.source, policy.app_dir(self.cfg, spec.instance)):
                 self._no_symlink(m.source)
@@ -425,18 +431,22 @@ class Engine:
                 v = self.d.get(f"/volumes/{seg(m.source)}")
                 if not self._owned_volume(v, spec.instance):
                     raise PolicyError(f"le volume {m.source} n'appartient pas à cette application")
+        return [(x, self._link(x, spec.instance)) for x in spec.networks]
+
+    def create_container(self, spec: ContainerCreate) -> dict:
+        links = self._check_spec(spec)
         ports, exposed = {}, {}
         for p in spec.ports:
             key = f"{p.container}/{p.protocol}"
             exposed[key] = {}
             ports.setdefault(key, []).append({"HostIp": p.host_ip, "HostPort": str(p.host)})
         hc = {
-            "PortBindings": ports, "RestartPolicy": {"Name": spec.restart}, "Privileged": spec.privileged,
+            "PortBindings": ports, "RestartPolicy": restart(spec), **limits(spec), "Privileged": spec.privileged,
             "CapAdd": spec.cap_add, "CapDrop": spec.cap_drop, "SecurityOpt": spec.security_opt, "Sysctls": spec.sysctls,
             "ExtraHosts": spec.extra_hosts, "Init": spec.init, "ReadonlyRootfs": spec.read_only,
             "Ulimits": [{"Name": k, "Soft": v[0], "Hard": v[-1]} for k, v in spec.ulimits.items() if v],
             "NetworkMode": spec.network_mode or spec.network or "none",
-            "PidsLimit": 4096,
+            "PidsLimit": spec.pids_limit or 4096, "Dns": spec.dns, "DnsSearch": spec.dns_search, "GroupAdd": spec.group_add, "DeviceRequests": device_requests(spec.gpus),
             "LogConfig": {"Type": "json-file", "Config": {"max-size": "10m", "max-file": "3"}},
             "Mounts": [{"Type": m.type, "Target": m.target, "ReadOnly": m.read_only, **({"Source": m.source} if m.type != "tmpfs" else {})} for m in spec.mounts],
             "Devices": [{"PathOnHost": d.split(":")[0], "PathInContainer": (d.split(":") + [d])[1] if ":" in d else d,
@@ -444,13 +454,15 @@ class Engine:
         }
         if spec.shm_size:
             hc["ShmSize"] = spec.shm_size
-        if spec.memory:
-            hc["Memory"] = spec.memory
         body: dict = {
             "Image": spec.image, "Env": [f"{k}={v}" for k, v in spec.environment.items()], "ExposedPorts": exposed, "HostConfig": hc,
             "Labels": {**spec.labels, SERVICE: spec.service},
             "User": spec.user, "WorkingDir": spec.working_dir, "Hostname": spec.hostname, "Tty": spec.tty, "OpenStdin": spec.stdin_open,
         }
+        if spec.stop_timeout is not None:
+            body["StopTimeout"] = spec.stop_timeout
+        if spec.stop_signal:
+            body["StopSignal"] = spec.stop_signal
         if spec.command is not None:
             body["Cmd"] = spec.command
         if spec.entrypoint is not None:
@@ -461,6 +473,12 @@ class Engine:
         if spec.network and not spec.network_mode:
             body["NetworkingConfig"] = {"EndpointsConfig": {spec.network: {"Aliases": spec.aliases, **({"IPAMConfig": {"IPv4Address": spec.ip}} if spec.ip else {})}}}
         r = self._create("containers", "/containers/create", body, {"instance": spec.instance, "service": spec.service, "name": spec.name}, {"name": spec.name})
+        try:  # un par un : les anciens Docker refusent plusieurs réseaux à la création
+            for x, n in links:
+                self._connect(r["Id"], n, x)
+        except DockerError:
+            self._drop_tool(r["Id"])
+            raise
         return {"id": r["Id"], "warnings": r.get("Warnings") or []}
 
     def create_network(self, n: NetworkCreate) -> dict:
@@ -887,16 +905,16 @@ class Engine:
         return {"uid": None, "gid": None}
 
     # --- adoption ----------------------------------------------------------
-    def adopt(self, name: str, confirm: str) -> dict:
+    def adopt(self, name: str, confirm: str, edit: bool = False) -> dict:
         if confirm != name:
             raise PolicyError("saisissez exactement le nom du conteneur pour confirmer")
         c = next((c for c in self.containers() if c["name"] == name), None)
         if not c:
             raise DockerError(404, "conteneur introuvable")
-        if not c["can_adopt"]:
+        if not c["can_adopt"] and not (edit and c["adopted"]):
             raise PolicyError(f"« {name} » ne peut pas être adopté ({c['kind']})")
-        self.reg.add("adopted", c["id"], name=name)
-        self.journal("adopté", "containers", name)
+        self.reg.add("adopted", c["id"], name=name, edit=edit)
+        self.journal("adopté avec modification" if edit else "adopté", "containers", name)
         return {"ok": True}
 
     def release(self, name: str) -> dict:

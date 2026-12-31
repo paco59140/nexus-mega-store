@@ -109,8 +109,22 @@ def check_container(cfg: AgentConfig, spec: ContainerCreate) -> None:
                 ipaddress.ip_address(p.host_ip)
             except ValueError as e:
                 raise PolicyError(f"adresse d'écoute invalide : {p.host_ip!r}") from e
+    if spec.gpus:
+        need("devices", "accès à la carte graphique")
+    for ip in spec.dns:
+        try:
+            ipaddress.ip_address(ip)
+        except ValueError as e:
+            raise PolicyError(f"serveur DNS invalide : {ip!r}") from e
+    for g in spec.group_add:
+        if not re.fullmatch(r"\d{1,10}|[a-z_][a-z0-9_-]{0,31}", g):
+            raise PolicyError(f"groupe invalide : {g!r}")
+    if spec.networks and spec.network_mode:
+        raise PolicyError("des réseaux supplémentaires sont incompatibles avec le réseau du serveur ou l'absence de réseau")
     for m in spec.mounts:
-        norm(m.target)
+        t = norm(m.target)
+        if t == "/" or under(t, "/proc"):
+            raise PolicyError(f"emplacement refusé dans le conteneur : {t}")
         if m.type == "volume":
             if not m.source.startswith(f"nexus-{spec.instance}-"):
                 raise PolicyError(f"volume hors de l'application : {m.source!r}")
@@ -202,6 +216,16 @@ def check_address(ip: str, subnets: list) -> None:
         ok = False
     if not ok:
         raise PolicyError(f"adresse hors du réseau de l'application : {ip!r}")
+
+
+def check_link(name: str, driver: str, labels: dict | None, own: bool, foreign: bool) -> None:
+    """Réseau existant auquel une application peut être reliée. Son contenu et ses réglages ne sont jamais modifiés."""
+    if (labels or {}).get(CORE) == "true" or name.startswith("nexus-core"):
+        raise PolicyError(f"« {name} » est un réseau interne de NEXUS")
+    if name in ("bridge", "host", "none", "ingress", "docker_gwbridge") or driver != "bridge":
+        raise PolicyError(f"« {name} » ne peut pas être partagé avec une application (pilote {driver or 'inconnu'})")
+    if not own and not foreign:
+        raise PolicyError(f"« {name} » appartient à une autre application : confirmation explicite manquante", "foreign_network")
 
 
 def is_managed(labels: dict | None) -> bool:

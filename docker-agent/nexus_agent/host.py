@@ -57,6 +57,15 @@ def interfaces(net_dir: str) -> list[dict]:
     return out
 
 
+def addresses(net_dir: str) -> list[str]:
+    """Adresses IPv4 du serveur lui-même : une application ne peut écouter que sur l'une d'elles."""
+    try:
+        lines = (Path(net_dir) / "fib_trie").read_text().splitlines()
+    except OSError:
+        return []
+    return sorted({a.split()[-1] for a, b in zip(lines, lines[1:], strict=False) if "/32 host LOCAL" in b and "|--" in a})
+
+
 def routes(net_dir: str) -> list[dict]:
     try:
         lines = (Path(net_dir) / "route").read_text().splitlines()[1:]

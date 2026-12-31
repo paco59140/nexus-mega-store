@@ -33,7 +33,7 @@ def schema(set_to=None):
 
 def sain():
     v = st["versions"].get(st["conteneurs"].get("backend", ""), "")
-    return DB.exists() and v and not (panne("sante") and v == "1.2.2") and not panne("sante-partout") and not (panne("sante-apres") and "sha256:backend-120" in st["versions"]) and schema() <= {"1.2.1": 5, "1.2.2": 6}[v] and st["marche"]
+    return DB.exists() and v and not (panne("sante") and v == "1.2.3") and not panne("sante-partout") and not (panne("sante-apres") and "sha256:backend-120" in st["versions"]) and schema() <= {"1.2.2": 6, "1.2.3": 7}[v] and st["marche"]
 
 
 if cmd.startswith("compose stop"):
@@ -47,14 +47,14 @@ elif cmd.startswith("compose up"):
     st["marche"] = True
     v = st["versions"][st["conteneurs"]["backend"]]
     save()
-    if v == "1.2.2" and panne("migration"):
+    if v == "1.2.3" and panne("migration"):
         c = sqlite3.connect(DB, isolation_level=None)
-        c.execute("pragma user_version=6")
+        c.execute("pragma user_version=7")
         c.execute("drop table temoin")
         sys.exit(1)
-    if v == "1.2.2":
-        schema(6)
-    if v == "1.2.2" and panne("tue"):
+    if v == "1.2.3":
+        schema(7)
+    if v == "1.2.3" and panne("tue"):
         import signal
         pid = int((S.parent / "nexus/data/maj/pid").read_text()) if (S.parent / "nexus/data/maj/pid").exists() else os.getppid()
         os.kill(pid, signal.SIGKILL)
@@ -64,8 +64,8 @@ elif a[0] == "load":
         sys.exit(1)
     for s in ("frontend", "backend", "docker-agent"):
         if not (panne("image-absente") and s == "docker-agent"):
-            st["tags"][f"nexus-mega-store/{s}:1.2.2"] = f"sha256:{s}-120"
-        st["versions"][f"sha256:{s}-120"] = "1.2.2"
+            st["tags"][f"nexus-mega-store/{s}:1.2.3"] = f"sha256:{s}-120"
+        st["versions"][f"sha256:{s}-120"] = "1.2.3"
 elif a[0] == "tag":
     st["tags"][a[2]] = st["tags"].get(a[1], a[1])
 elif cmd.startswith("image inspect"):
