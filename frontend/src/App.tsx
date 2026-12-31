@@ -58,7 +58,7 @@ function Shell({ user, reload }: { user: User; reload: () => void }) {
     <aside className={`side ${open ? "open" : ""}`} id="menu">
       <Link to="/" className="brand" aria-label="NEXUS Mega Store"><img src="/icon.svg" alt="" /><span>NEXUS<small>Mega Store</small></span></Link>
       <nav aria-label={t("Menu principal")}>{MENU.map(([g, l]) => <div key={g} style={{ display: "contents" }}>{g && <h2><span>{t(g)}</span></h2>}{l.map(([to, name, I]) => <Link key={to} to={to} className={on === to ? "active" : ""} aria-current={on === to ? "page" : undefined} aria-label={mini ? t(name) : undefined} title={mini ? t(name) : undefined}><I size={19} aria-hidden /><span>{t(name)}</span>{count[to] > 0 && <b className="badge">{count[to]}</b>}</Link>)}</div>)}</nav>
-      <footer><small><strong>NEXUS MEGA STORE V{st.data?.version ?? "1.2.1"}</strong>UNIVERSAL EXPRESS EDITION.</small><button className="icon fold" aria-label={mini ? t("Déplier le menu") : t("Replier le menu")} title={mini ? t("Déplier le menu") : t("Replier le menu")} onClick={() => setPref("menu", mini ? "" : "mini")}>{mini ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}</button></footer>
+      <footer><small><strong>NEXUS MEGA STORE V{st.data?.version ?? "1.2.2"}</strong>UNIVERSAL EXPRESS EDITION.</small><button className="icon fold" aria-label={mini ? t("Déplier le menu") : t("Replier le menu")} title={mini ? t("Déplier le menu") : t("Replier le menu")} onClick={() => setPref("menu", mini ? "" : "mini")}>{mini ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}</button></footer>
     </aside>
     <div onClick={() => open && setOpen(false)}>
       <div className="top">

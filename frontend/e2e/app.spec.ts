@@ -67,7 +67,20 @@ test("import Compose, port occupé détecté, installation suivie en direct", as
   await expect(step("Installation")).toBeDisabled();
   await expect(page.getByText("Bloqué", { exact: true })).toBeVisible(); // le mot de passe obligatoire manque
   await next.click();
-  await expect(page.getByRole("heading", { name: "Réglages", exact: true })).toBeVisible(); // le mode simple va droit à la décision attendue
+  await expect(page.getByRole("heading", { name: "Stockage", exact: true })).toBeVisible(); // le mode simple va droit aux décisions attendues : les dossiers, puis le mot de passe
+  const folder = page.getByRole("textbox").and(page.locator("main .pick input")).first();
+  await folder.fill("/etc/x");
+  await expect(page.getByText("dossier du système refusé", { exact: false })).toBeVisible();
+  await page.getByRole("button", { name: /^Parcourir/ }).first().click();
+  const dlg = page.getByRole("dialog");
+  await dlg.getByRole("button", { name: "/volume1" }).click();
+  await dlg.getByRole("button", { name: "Projets" }).click();
+  await dlg.getByLabel(/Nouveau sous-dossier/).fill("essai");
+  await dlg.getByRole("button", { name: "Choisir ce dossier" }).click();
+  await expect(folder).toHaveValue("/volume1/Projets/essai");
+  await expect(page.getByText("lire, modifier et effacer", { exact: false })).toBeVisible();
+  await next.click();
+  await expect(page.getByRole("heading", { name: "Réglages", exact: true })).toBeVisible();
   await page.getByLabel(/APP_PASSWORD/).fill("mot-de-passe-app-123");
   await expect(page.getByText("Prêt", { exact: true })).toBeVisible();
   await step("Présentation").click();
@@ -106,6 +119,16 @@ test("application : arrêt, démarrage, sauvegarde, restauration simulée puis r
   await page.getByRole("button", { name: "Démarrer", exact: true }).click(); await done();
   await page.goto("/apps/appli-de-test");
   await page.getByRole("button", { name: "Sauvegarder maintenant" }).click(); await done();
+  await page.goto("/apps/appli-de-test");
+  await page.getByRole("button", { name: /^Changer de dossier/ }).first().click();
+  const f = page.getByRole("dialog"), go = f.getByRole("button", { name: "Changer de dossier", exact: true });
+  await expect(go).toBeDisabled();
+  await f.getByLabel("Nouveau dossier", { exact: true }).fill("/volume1/Projets/ailleurs");
+  await f.getByRole("button", { name: "Vérifier ce dossier" }).click();
+  await expect(f.getByText("n'est jamais effacé", { exact: false })).toBeVisible();
+  await go.click(); await done();
+  await page.goto("/apps/appli-de-test");
+  await expect(page.getByText("/volume1/Projets/ailleurs")).toBeVisible();
   await page.goto("/backups?target=appli-de-test");
   await page.getByRole("button", { name: "Vérifier" }).click();
   await expect(page.getByText("Empreintes conformes")).toBeVisible();

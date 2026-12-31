@@ -124,6 +124,34 @@ def rollback(i: str, body: Confirm, s: Services = Depends(svc), u: dict = admin)
     return {"task": s.tasks.submit("restore", f"Retour à la version précédente de {r['name']}", lambda t: s.updates.rollback(t, i), user=u["username"], target=i)}
 
 
+class Folder(BaseModel):
+    key: str = Field(max_length=1200)
+    path: str = Field(default="", max_length=900)
+    mode: Literal["copy", "use"] = "copy"
+
+
+class FolderPath(BaseModel):
+    path: str = Field(default="", max_length=900)
+
+
+@router.post("/folders")
+def folders(body: FolderPath, s: Services = Depends(svc), _: dict = admin):
+    """Dossiers du serveur que l'on peut choisir. Seuls des noms de dossiers sont lus."""
+    return s.agent.call("POST", "/v1/folders", {"path": body.path}, timeout=60)
+
+
+@router.post("/installs/{i}/folder/check")
+def folder_check(i: str, body: Folder, s: Services = Depends(svc), _: dict = admin):
+    """Contrôle d'un nouvel emplacement, sans rien modifier."""
+    return s.dossiers.check(i, body.key, body.path, body.mode)
+
+
+@router.post("/installs/{i}/folder", status_code=202)
+def folder(i: str, body: Folder, s: Services = Depends(svc), u: dict = admin):
+    r = s.installer.row(i)
+    return {"task": s.tasks.submit("move", f"Changement de dossier de {r['name']}", lambda t: s.dossiers.move(t, i, body.key, body.path, body.mode), user=u["username"], target=i)}
+
+
 @router.post("/installs/{i}/{action}", status_code=202)
 def control(i: str, action: str, s: Services = Depends(svc), u: dict = operator):
     r = s.installer.row(i)

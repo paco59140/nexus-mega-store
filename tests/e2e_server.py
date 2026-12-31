@@ -6,9 +6,11 @@ import shutil
 import sys
 import tempfile
 from pathlib import Path
+from types import SimpleNamespace
 
 import conftest as c
 import uvicorn
+from nexus_agent import host
 from starlette.responses import FileResponse
 
 DIST = c.ROOT / "frontend/dist"
@@ -20,6 +22,10 @@ def build(tmp: Path, db: Path | None = None):
         (tmp / "data").mkdir(parents=True)
         shutil.copy(db, tmp / "data/nexus.db")
     env = c.Env(tmp)
+    env.engine.cfg.bind_free = True
+    # Disque simulé : sinon l'alerte « espace faible », et donc le parcours, dépendent du PC qui lance les tests.
+    host.shutil = SimpleNamespace(disk_usage=lambda p: SimpleNamespace(total=500 << 30, used=400 << 30, free=100 << 30))
+    env.docker.dossier["folders"] = {"folders": ["Projets", "volume1"]}
     env.docker.add_external("homepage", "ghcr.io/gethomepage/homepage:latest", {8091: 3000})
     env.docker.add_external("portainer", "portainer/portainer-ce:latest", {9444: 9443}, mounts=[{"Type": "bind", "Source": "/var/run/docker.sock", "Destination": "/var/run/docker.sock", "RW": True}])
     env.docker.add_external("n8n", "n8nio/n8n:latest", {5678: 5678})

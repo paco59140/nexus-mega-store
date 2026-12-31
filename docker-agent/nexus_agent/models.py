@@ -125,6 +125,19 @@ class PrepareDirs(Strict):
     gid: int | None = Field(default=None, ge=0, le=2**31)
 
 
+class Folder(Strict):
+    source: str = Field(default="", max_length=1000)
+    target: str = Field(max_length=1000)
+    uid: int = Field(default=0, ge=0, le=2**31)
+    gid: int = Field(default=0, ge=0, le=2**31)
+    write: bool = True
+
+
+class FolderPath(Strict):
+    path: str = Field(default="", max_length=1000)
+    instance: str = Field(default="", max_length=40)
+
+
 class Link(Strict):
     source: str = Field(pattern=NAME)
     host: str = Field(pattern=NAME)

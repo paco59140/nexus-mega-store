@@ -60,6 +60,7 @@ class AgentConfig:
     host_net_dir: str = "/host/net"
     allowed_grants: set[str] = field(default_factory=set)
     bind_roots: list[str] = field(default_factory=list)
+    bind_free: bool = False  # vrai si aucune liste n'est imposée : l'administrateur choisit, hors dossiers protégés
     protected_names: set[str] = field(default_factory=set)
     trivy_image: str = ""
     registries: set[str] = field(default_factory=lambda: set(REGISTRIES))
@@ -81,7 +82,8 @@ class AgentConfig:
             raise SystemExit(f"NEXUS_AGENT_ALLOW contient des valeurs inconnues : {sorted(unknown)}")
         apps_root = os.environ.get("NEXUS_APPS_ROOT", cls.apps_root).rstrip("/")
         roots = []
-        for p in _csv("NEXUS_AGENT_BIND_ROOTS"):
+        asked = _csv("NEXUS_AGENT_BIND_ROOTS")
+        for p in asked if asked != ["aucun"] else []:
             q = posixpath.normpath(p)
             if not p.startswith("/") or ".." in p.split("/") or q in ("/", "//") or any(q == d or q.startswith(d + "/") for d in SYSTEM_DIRS) or (apps_root + "/").startswith(q + "/"):
                 raise SystemExit(f"NEXUS_AGENT_BIND_ROOTS : « {p} » est un dossier système ou contient les données de toutes les applications")
@@ -101,6 +103,7 @@ class AgentConfig:
             host_net_dir=os.environ.get("NEXUS_HOST_NET", cls.host_net_dir),
             allowed_grants=grants,
             bind_roots=roots,
+            bind_free=not asked,
             protected_names=set(_csv("NEXUS_PROTECTED_CONTAINERS")),
             registries=REGISTRIES | {x.lower() for x in _csv("NEXUS_AGENT_REGISTRIES")},
             guard_dir=os.environ.get("NEXUS_GUARD_DIR", cls.guard_dir),

@@ -37,6 +37,12 @@ def generate(v: Variable) -> str:
     return "".join(secrets.choice(string.ascii_letters + string.digits) for _ in range(v.length))
 
 
+def nested(mounts: list[dict]) -> tuple[str, str] | None:
+    """Dossiers imbriqués dont l'extérieur est modifiable : l'agent les refuse, autant le dire avant de commencer."""
+    b = [(m["source"].rstrip("/"), m["read_only"]) for m in mounts if m["type"] == "bind" and not m["source"].endswith("docker.sock")]
+    return next(((i, o) for i, _ in b for o, ro in b if not ro and i.startswith(o + "/")), None)
+
+
 class Planner:
     def __init__(self, cfg: Config, db: DB, agent: Agent, guard: Guard):
         self.cfg, self.db, self.agent, self.guard = cfg, db, agent, guard
@@ -208,10 +214,11 @@ class Planner:
                 chk("error", str(e).capitalize(), "variable")
                 return ""
         paths = {str(k): str(v) for k, v in (opts.get("paths") or {}).items() if v}
+        kept = {str(k) for k in opts.get("saved_paths") or []}
         mem = {str(k): int(v) for k, v in (opts.get("memory") or {}).items() if str(v).isdigit()}
         root = f"{self.cfg.apps_root}/{instance}"
         file_paths = {f.path for f in m.files}
-        specs, dirs, mounts_shown = [], [], []
+        specs, dirs, mounts_shown, shared = [], [], [], []
         for s in services:
             mounts = []
             for x in s.mounts:
@@ -223,11 +230,18 @@ class Planner:
                     src, typ = f"nexus-{instance}-{x.source}", "volume"
                 elif x.kind == "host":
                     src, typ = x.source, "bind"
-                elif key in paths:
+                elif key in paths and paths[key].rstrip("/") != f"{root}/{x.source}".rstrip("/"):
                     src, typ = paths[key].rstrip("/") or "/", "bind"
-                    if ".." in src.split("/") or not any(src == r or src.startswith(r + "/") for r in info["bind_roots"]):
-                        chk("error", f"Le dossier {src} n'est pas dans la liste autorisée (NEXUS_AGENT_BIND_ROOTS).", "path")
+                    r = self.agent.call("POST", "/v1/folders/check", {"path": src, "instance": instance})
+                    if not r["ok"]:
+                        chk("error", f"{r['error'][:1].upper()}{r['error'][1:]}.", "path")
+                    elif key not in kept:
+                        chk("warn", f"{s.name} pourra {'lire' if x.read_only else 'lire, modifier et effacer'} tout ce que contient {src}{'' if x.read_only else ', et en changer les droits'}.", "path")
+                        if r["used_by"]:
+                            chk("warn", f"{src} est aussi utilisé par : {', '.join(r['used_by'])}.", "path")
+                    shared.append({"path": src, "service": s.name, "key": key, "read_only": x.read_only, "personal": bool(x.user_path)})
                 else:
+                    paths.pop(key, None)
                     src, typ = f"{root}/{x.source}".rstrip("/"), "bind"
                     if x.source not in file_paths:
                         dirs.append({"path": src, "service": s.name})
@@ -242,6 +256,8 @@ class Planner:
                 "privileged": s.privileged, "cap_add": s.cap_add, "cap_drop": s.cap_drop, "devices": s.devices, "security_opt": s.security_opt, "sysctls": s.sysctls, "ulimits": s.ulimits,
                 "extra_hosts": [sub(x) for x in s.extra_hosts], "shm_size": s.shm_size, "memory": mem.get(s.name, 0) * 1024 * 1024 or s.memory, "init": s.init, "read_only": s.read_only, "tty": s.tty, "stdin_open": s.stdin_open,
                 "healthcheck": {**s.healthcheck.model_dump(), "test": [sub(x) for x in s.healthcheck.test]} if s.healthcheck else None, "grants": [g for g in risk["grants"] if g in grants]})
+        if shared and (n := nested(mounts_shown)):
+            chk("error", f"Deux dossiers de l'application sont l'un dans l'autre : {n[0]} et {n[1]}. Séparez-les.", "path")
         files = [{"path": f.path, "mode": f.mode, "content": re.sub(r"\$\{(\w+)\}", lambda k: get(k[1]) if get(k[1]) is not None else k[0], f.content) if f.interpolate else f.content} for f in m.files]
 
         # Échanges internes et sorties vers Internet
@@ -280,7 +296,7 @@ class Planner:
             "instance": instance, "name": opts.get("name") or m.name, "services": specs, "dirs": dirs, "files": files, "volumes": [f"nexus-{instance}-{v}" for v in vols], "network": {"name": network, "subnet": subnet} if isolated else {},
             "ports": ports, "mounts": mounts_shown, "variables": shown, "images": images, "risk": risk, "checks": checks, "estimate_memory": need, "reuse_data": reuse,
             "depends": depends, "net": net, "url": f"{env['NEXUS_APP_URL']}{web.path if web else ''}" if web_port else "", "web": {"port": web_port, "path": web.path, "scheme": web.scheme} if web_port else None,
-            "options": {"ports": {p["key"]: p["host"] or 0 for p in ports}, "paths": paths, "grants": grants, "memory": mem, "internet": choice, "internet_ports": extra}, "ok": not any(c["level"] == "error" for c in checks), "fingerprint": hashlib.sha256(material.encode()).hexdigest()[:24], "notes": m.notes,
+            "options": {"ports": {p["key"]: p["host"] or 0 for p in ports}, "paths": paths, "grants": grants, "memory": mem, "internet": choice, "internet_ports": extra, "saved_paths": sorted(kept & paths.keys())}, "shared": shared, "ok": not any(c["level"] == "error" for c in checks), "fingerprint": hashlib.sha256(material.encode()).hexdigest()[:24], "notes": m.notes,
         }
         return plan, values
 

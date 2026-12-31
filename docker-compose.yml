@@ -13,7 +13,7 @@ services:
   frontend:
     <<: *common
     container_name: nexus-frontend
-    image: ${NEXUS_IMAGES:-nexus-mega-store/}frontend:1.2.1
+    image: ${NEXUS_IMAGES:-nexus-mega-store/}frontend:1.2.2
     build: ./frontend
     ports: ["${NEXUS_BIND_IP:?Lancez scripts/install.sh}:${NEXUS_PORT:-13400}:8080"]
     networks: [edge]
@@ -23,7 +23,7 @@ services:
   backend:
     <<: *common
     container_name: nexus-backend
-    image: ${NEXUS_IMAGES:-nexus-mega-store/}backend:1.2.1
+    image: ${NEXUS_IMAGES:-nexus-mega-store/}backend:1.2.2
     build: ./backend
     user: "${NEXUS_UID:?}:${NEXUS_GID:?}"
     environment:
@@ -57,7 +57,7 @@ services:
   docker-agent:
     <<: *common
     container_name: nexus-docker-agent
-    image: ${NEXUS_IMAGES:-nexus-mega-store/}docker-agent:1.2.1
+    image: ${NEXUS_IMAGES:-nexus-mega-store/}docker-agent:1.2.2
     build: ./docker-agent
     user: "0:0"
     # Nécessaires pour créer les dossiers des applications et les rendre à leur utilisateur.

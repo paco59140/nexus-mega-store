@@ -21,6 +21,8 @@ class FakeDocker:
         self.removed: list = []
         self.n = 0
         self.tool_exit = 0
+        self.dossier: dict[str, dict] = {}  # réponses de l'outil des dossiers, simulé : le vrai est essayé dans tests/reel
+        self.dossiers: list[tuple[str, ...]] = []
         self.fail_pull: set[str] = set()
         self.crash: set[str] = set()       # images dont le conteneur s'arrête aussitôt
         self.unhealthy: set[str] = set()   # images dont le test de santé échoue
@@ -52,6 +54,16 @@ class FakeDocker:
             with self.lock:
                 return self.handle(req)
         return httpx.MockTransport(h)
+
+    def tool(self, c: dict, note: bool = True) -> dict | None:
+        cmd = c["Config"].get("Cmd") or []
+        if len(cmd) < 5 or not str(cmd[2]).endswith("dossier.py"):
+            return None
+        if note:
+            self.dossiers.append((cmd[3], *cmd[4:]))
+        base = {"look": {"exists": False, "empty": True, "entries": 0, "free": 100 << 30, "files": 2, "bytes": 2048, "uid": 1000, "gid": 1000}, "prepare": {"files": 2, "bytes": 2048, "uid": 1000, "gid": 1000, "made": ["x"]}, "attempt": {"writable": True, "open": True},
+                "copy": {"files": 2, "bytes": 2048, "skipped": 0}, "aside": {"aside": "x.ancien"}, "ensure": {"made": [], "empty": True}, "folders": {"folders": []}, "finish": {"aside": ""}}
+        return self.dossier.get(cmd[3], base.get(cmd[3], {"ok": True}))
 
     def handle(self, r: httpx.Request) -> httpx.Response:
         path, m, q = r.url.path, r.method, dict(r.url.params)
@@ -111,7 +123,7 @@ class FakeDocker:
                            "Ports": [{"IP": ip, "PrivatePort": int(k.split("/")[0]), "PublicPort": int(b["HostPort"]), "Type": k.split("/")[1]} for k, bs in c["HostConfig"].get("PortBindings", {}).items() for b in bs for ip in ("0.0.0.0", "::")] if c["State"]["Running"] else [],
                            "NetworkSettings": {"Networks": c["Networks"]}, "Mounts": c["Mounts"]} for c in self.containers.values()])
         if path == "/containers/create":
-            if body["Image"] not in self.images:
+            if body["Image"] not in self.images and body["Image"] != "sha256:agent":
                 return _json({"message": "No such image"}, 404)
             name = q.get("name") or "auto" + str(self.n)
             if self.find(name):
@@ -123,6 +135,8 @@ class FakeDocker:
             return _json({"Id": cid, "Warnings": []}, 201)
         if (x := re.fullmatch(r"/containers/([^/]+)(?:/(\w+))?", path)):
             c = self.find(x[1])
+            if not c and x[1] == "nexus-docker-agent" and x[2] == "json":
+                return _json({"Id": "agent", "Image": "sha256:agent"})
             if not c:
                 return _json({"message": "No such container"}, 404)
             act = x[2]
@@ -139,7 +153,8 @@ class FakeDocker:
                             if o is not c and o["State"]["Running"] and any(b2["HostPort"] == b["HostPort"] for b2 in o["HostConfig"].get("PortBindings", {}).get(k, [])):
                                 return _json({"message": f"Bind for 0.0.0.0:{b['HostPort']} failed: port is already allocated"}, 500)
                 if "nexus-tool-" in c["Name"] and not c["HostConfig"].get("PortBindings"):  # outil à commande fixe : il se termine aussitôt
-                    c["State"] = {"Status": "exited", "Running": False, "ExitCode": self.tool_exit}
+                    r = self.tool(c)
+                    c["State"] = {"Status": "exited", "Running": False, "ExitCode": 1 if r and "error" in r else self.tool_exit}
                     return httpx.Response(204)
                 img = c["Config"]["Image"]
                 bad = img in self.crash
@@ -153,6 +168,9 @@ class FakeDocker:
             if act == "rename":
                 c["Name"] = "/" + q["name"]
                 return httpx.Response(204)
+            if act == "logs" and (r := self.tool(c, False)) is not None:
+                line = ("2026-01-01T00:00:00Z NEXUS-DOSSIER " + json.dumps(r) + "\n").encode()
+                return httpx.Response(200, content=b"\x01\0\0\0" + len(line).to_bytes(4, "big") + line, headers={"content-type": "application/vnd.docker.multiplexed-stream"})
             if act == "logs":
                 line = b"2026-01-01T00:00:00Z demarrage password=" + next((e.split("=", 1)[1] for e in c["Config"].get("Env") or [] if "PASSWORD" in e), "").encode() + b"\n"
                 return httpx.Response(200, content=b"\x01\0\0\0" + len(line).to_bytes(4, "big") + line, headers={"content-type": "application/vnd.docker.multiplexed-stream"})

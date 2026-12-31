@@ -1,4 +1,14 @@
 # Journal des versions
+## 1.2.2 « UNIVERSAL EXPRESS EDITION », 31 décembre 2026, version candidate
+### Dossiers des données
+- À l'étape « Stockage » de l'installation, un administrateur choisit librement le dossier du serveur pour chaque donnée, avec un bouton « Parcourir ». Un sous-dossier absent est créé avec les droits de l'application.
+- Carte « Données » d'une application installée : bouton « Changer ». NEXUS copie et relit chaque fichier, redémarre l'application et remet l'ancien dossier si elle ne répond plus. L'ancien dossier n'est jamais effacé.
+- Un dossier déjà rempli peut être utilisé tel quel. Il reste alors hors des sauvegardes de NEXUS.
+- Une restauration dans un dossier choisi met d'abord son contenu actuel de côté.
+### Protection
+- Restent refusés : dossiers du système, volumes entiers, dossiers cachés, dossiers de Docker, de NEXUS et des données d'autres services Docker, liens symboliques, dossiers imbriqués.
+- **Changement** : `NEXUS_AGENT_BIND_ROOTS` vide signifie désormais « choix libre de l'administrateur ». Une liste limite toujours le choix, et `aucun` l'interdit.
+
 ## 1.2.1 « UNIVERSAL EXPRESS EDITION », 29 décembre 2026, version candidate
 ### Installation depuis un magasin
 - Aucune valeur à remplir : l'agent crée la clé partagée, lisible par le backend seulement, rend au backend les dossiers créés par le magasin et trouve l'adresse du serveur.

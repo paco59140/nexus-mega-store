@@ -3,7 +3,7 @@ import ipaddress
 import posixpath
 import re
 
-from .config import AgentConfig
+from .config import SYSTEM_DIRS, AgentConfig
 from .models import ContainerCreate
 
 MANAGED = "com.nexus.managed"
@@ -123,11 +123,47 @@ def check_container(cfg: AgentConfig, spec: ContainerCreate) -> None:
                 continue
             if under(src, app_dir(cfg, spec.instance)):
                 continue
-            # La racine des autres applications n'est jamais accessible, même via BIND_ROOTS.
-            if under(src, cfg.apps_root) or under(cfg.apps_root, src):
-                raise PolicyError(f"accès aux données d'une autre application refusé : {src}")
-            if not any(under(src, r) for r in cfg.bind_roots):
-                raise PolicyError(f"montage hors des dossiers autorisés (NEXUS_AGENT_BIND_ROOTS) : {src}")
+            share_root(cfg, src)
+
+
+# Dossiers où d'autres outils rangent les données et les secrets de leurs services.
+SERVICE_DIRS = {"docker", "appdata", "containers", "containerd", "stacks", "compose", "portainer", "appstore", "casaos", "runtipi", "cosmos"}
+
+
+def share_root(cfg: AgentConfig, path: str) -> str:
+    """Dossier partagé qui contient ce chemin, ou refus. Sans liste imposée, tout dossier est permis sauf ceux qui sont protégés."""
+    p = norm(path)
+    # La racine des autres applications n'est jamais accessible, même via BIND_ROOTS.
+    if under(p, cfg.apps_root) or under(cfg.apps_root, p):
+        raise PolicyError(f"accès aux données d'une autre application refusé : {p}")
+    root = next((r for r in sorted(cfg.bind_roots, key=len, reverse=True) if under(p, r)), "")
+    if root:
+        return root
+    if not cfg.bind_free:
+        raise PolicyError(f"dossier hors de la liste imposée sur ce serveur (NEXUS_AGENT_BIND_ROOTS) : {p}")
+    parts = p.strip("/").split("/")
+    if any(under(p, d) for d in SYSTEM_DIRS):
+        raise PolicyError(f"dossier du système refusé : {p}")
+    if len(parts) < 2:
+        raise PolicyError(f"« {p} » est un volume entier : choisissez un dossier à l'intérieur")
+    if any(x[0] in ".@#" or x == "lost+found" for x in parts):
+        raise PolicyError(f"dossier caché ou réservé au système refusé : {p}")
+    if any(x.lower() in SERVICE_DIRS for x in parts[:3]):
+        raise PolicyError(f"ce dossier contient les données d'autres services Docker : {p}")
+    home = cfg.apps_root.rsplit("/", 1)[0]
+    if home.count("/") > 1 and (under(p, home) or under(home, p)):
+        raise PolicyError(f"dossier de NEXUS refusé : {p}")
+    return "/" + "/".join(parts[:2])
+
+
+def check_folder(cfg: AgentConfig, instance: str, path: str) -> tuple[str, str]:
+    """Nouveau dossier de données d'une application : (dossier autorisé qui le contient, chemin relatif)."""
+    p = norm(path)
+    home = app_dir(cfg, instance)
+    if under(p, home) and p != home:
+        return home, p[len(home) + 1:]
+    root = share_root(cfg, p)
+    return root, p[len(root):].strip("/")
 
 
 def check_nested(mounts: list[tuple[str, bool]], others: list[tuple[str, bool]] = ()) -> None:

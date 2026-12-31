@@ -89,6 +89,8 @@ class Backups:
         for r in self.db.all("SELECT * FROM pending_ops"):
             inst, data = r["install_id"], json.loads(r["data"])
             try:
+                if r["kind"] == "move":  # repris par dossiers.py
+                    continue
                 if r["kind"] == "backup":
                     t.log(f"{inst} : sauvegarde interrompue, redémarrage de l'application", "warn")
                     self.inst.start_all(t, inst)
@@ -205,11 +207,11 @@ class Backups:
     # --- applications ------------------------------------------------------
     @staticmethod
     def mounts(plan: dict) -> list[dict]:
-        """Un montage par source ; les dossiers personnels hors NEXUS ne sont pas inclus."""
-        seen, out = set(), []
+        """Un montage par source ; les dossiers personnels hors NEXUS ne sont pas inclus, sauf les données que NEXUS y a déplacées."""
+        seen, out, moved = set(), [], set(plan["options"].get("saved_paths") or [])
         for s in plan["services"]:
             for m in s["mounts"]:
-                own = m["type"] == "volume" or (m["type"] == "bind" and f"/{plan['instance']}" in m["source"] and any(x["source"] == m["source"] and x["customizable"] for x in plan["mounts"]) and f"{s['service']}:{m['target']}" not in plan["options"]["paths"])
+                own = m["type"] == "volume" or (m["type"] == "bind" and f"/{plan['instance']}" in m["source"] and any(x["source"] == m["source"] and x["customizable"] for x in plan["mounts"]) and f"{s['service']}:{m['target']}" not in plan["options"]["paths"]) or f"{s['service']}:{m['target']}" in moved
                 if own and m["source"] not in seen:
                     seen.add(m["source"])
                     out.append({"container": s["name"], "service": s["service"], "target": m["target"], "source": m["source"], "type": m["type"]})
@@ -244,7 +246,7 @@ class Backups:
                 t.log(f"Sauvegardé : {m['service']}:{m['target']} ({f.stat().st_size >> 10} Kio)")
                 t.progress((n + 1) / max(len(ms), 1))
             (tmp / "install.json").write_text(json.dumps({k: self.db.vault.seal(r[k]) if k in ("plan", "secrets") else r[k] for k in ("id", "app_id", "name", "manifest", "plan", "secrets")} | {"digests": json.loads(r["report"]).get("digests", {})}), encoding="utf-8")
-            res = self._finish(bid, tmp, "app", inst, reason, {"mounts": items, "excluded": sorted(plan["options"]["paths"].values())})
+            res = self._finish(bid, tmp, "app", inst, reason, {"mounts": items, "excluded": sorted(v for k, v in plan["options"]["paths"].items() if k not in (plan["options"].get("saved_paths") or []))})
         except BaseException:
             shutil.rmtree(tmp, ignore_errors=True)
             if running:
@@ -333,7 +335,7 @@ class Backups:
 
     def broken(self) -> list[dict]:
         """Applications dont le retour arrière a échoué."""
-        return [{"id": r["install_id"], "at": r["at"], "backup": d.get("point", ""), "error": d["failed"]} for r in self.db.all("SELECT * FROM pending_ops WHERE kind='restore'") if (d := json.loads(r["data"])).get("failed")]
+        return [{"id": r["install_id"], "at": r["at"], "backup": d.get("point", ""), "error": d["failed"]} for r in self.db.all("SELECT * FROM pending_ops WHERE kind IN('restore','move')") if (d := json.loads(r["data"])).get("failed")]
 
     def restore_copy(self, t: Task, bid: str, name: str) -> dict:
         """Restaure à côté de l'original, sous un autre nom et d'autres ports : l'application d'origine n'est jamais arrêtée."""
@@ -438,7 +440,7 @@ class Backups:
                 if m["source"] in vols:
                     self.agent.call("DELETE", f"/v1/volumes/{quote(m['source'])}")
                     vols.discard(m["source"])
-            else:
+            elif m["source"].startswith(f"{self.cfg.apps_root}/{inst}/"):
                 self.agent.call("DELETE", f"/v1/apps/{inst}/data", path=m["source"].split(f"/{inst}", 1)[1].lstrip("/"))
         for v in plan["volumes"]:
             if v not in vols:
@@ -449,6 +451,10 @@ class Backups:
         self.inst.open_network(t, plan)
         t.step(4, 5, "Copie des données sauvegardées")
         for m in chosen:
+            if m["type"] == "bind" and not m["source"].startswith(f"{self.cfg.apps_root}/{inst}/"):
+                r = self.agent.call("POST", f"/v1/apps/{inst}/folder/aside", {"source": m["source"], "target": m["source"]})
+                if r["aside"]:
+                    t.log(f"Contenu actuel de {m['source']} mis de côté dans {r['aside']}")
             with gzip.open(d / m["file"], "rb") as z:
                 self.agent.import_(f"nexus-{inst}-{m['service']}"[:128], m["target"], iter(lambda: z.read(1 << 18), b""))
             t.log(f"Restauré : {m['service']}:{m['target']}")

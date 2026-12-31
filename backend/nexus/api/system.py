@@ -96,7 +96,7 @@ def security(s: Services = Depends(svc), _: dict = viewer):
         images = sorted({i["image"] for r in s.db.all("SELECT plan FROM installs WHERE status<>'removed'") for i in json.loads(r["plan"])["images"]})
     except VaultError:  # signalé par « vault » : la page de sécurité doit rester lisible
         images = []
-    return {"alerts": alerts(s), "scanner": bool(info and info["scanner"]), "grants": info["allowed_grants"] if info else [], "bind_roots": info["bind_roots"] if info else [], "external": ext, "images": images,
+    return {"alerts": alerts(s), "scanner": bool(info and info["scanner"]), "grants": info["allowed_grants"] if info else [], "bind_roots": info["bind_roots"] if info else [], "bind_free": bool(info and info["bind_free"]), "external": ext, "images": images,
             "scans": [{"image": r["image"], "at": r["at"], **json.loads(r["result"])} for r in s.db.all("SELECT * FROM scans ORDER BY at DESC")], "cookie_secure": s.cfg.cookie_secure,
             "vault": {"ok": s.db.vault.can_open(s.db.setting("vault_check", "")), "recovery": bool(s.db.setting("recovery_key"))}, "broken": s.backups.broken()}
 
@@ -247,7 +247,7 @@ async def stream(tid: str, request: Request, s: Services = Depends(svc), _: dict
 # Regroupement des actions du journal, pour les filtres du centre d'activité.
 GROUPS = {
     "install": ["install", "uninstall", "recover"], "control": ["start", "stop", "restart", "conteneur : start", "conteneur : stop", "conteneur : restart", "adoption", "fin d'adoption"], "update": ["update", "update-check"],
-    "backup": ["backup", "planification de sauvegarde", "suppression de sauvegarde", "phrase de récupération définie"], "restore": ["restore"], "sync": ["sync"],
+    "backup": ["backup", "planification de sauvegarde", "suppression de sauvegarde", "phrase de récupération définie"], "restore": ["restore", "move"], "sync": ["sync"],
     "security": ["refus de sécurité", "connexion", "consultation des secrets", "scan", "import du rapport de pare-feu", "création d'utilisateur", "modification d'utilisateur", "suppression d'utilisateur", "changement de mot de passe", "double authentification activée", "double authentification désactivée", "création du premier administrateur"],
 }
 

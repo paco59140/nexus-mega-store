@@ -12,7 +12,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from . import __version__, host, policy
-from .config import AgentConfig
+from .config import SYSTEM_DIRS, AgentConfig
 from .docker import Docker, DockerError
 from .models import NAME, ContainerCreate, NetworkCreate, PrepareDirs, VolumeCreate
 from .network import FirewallPlan
@@ -33,7 +33,6 @@ print('NEXUS-PROBE',s,round((time.monotonic()-t)*1000,1))"""
 
 
 # Cherche un lien symbolique sur chaque élément d'un chemin, dans un conteneur sans réseau, en lecture seule.
-LINKS = 'p=/r; IFS=/; for x in $1; do [ -n "$x" ] || continue; p="$p/$x"; if [ -L "$p" ]; then echo LIEN; exit 3; fi; done'
 
 
 def seg(x: str) -> str:
@@ -187,7 +186,7 @@ class Engine:
             "cpus": i.get("NCPU"), "memory": i.get("MemTotal"), "containers": i.get("Containers"),
             "running": i.get("ContainersRunning"), "stopped": i.get("ContainersStopped"), "images": i.get("Images"),
             "storage_driver": i.get("Driver"), "cgroup": i.get("CgroupVersion"), "rootless": any("rootless" in str(x) for x in i.get("SecurityOptions") or []), "compose_version": self._compose(), "allowed_grants": sorted(self.cfg.allowed_grants),
-            "gpu": "nvidia" in (i.get("Runtimes") or {}), "bind_roots": self.cfg.bind_roots, "apps_root": self.cfg.apps_root, "scanner": bool(self.cfg.trivy_image), "registries": sorted(self.cfg.registries),
+            "gpu": "nvidia" in (i.get("Runtimes") or {}), "bind_roots": self.cfg.bind_roots, "bind_free": self.cfg.bind_free, "apps_root": self.cfg.apps_root, "scanner": bool(self.cfg.trivy_image), "registries": sorted(self.cfg.registries),
             "firewall": {k: v for k, v in self.firewall.status().items() if k != "status"},
         }
 
@@ -413,8 +412,8 @@ class Engine:
         for m in spec.mounts:
             if m.type == "bind" and policy.under(m.source, policy.app_dir(self.cfg, spec.instance)):
                 self._no_symlink(m.source)
-            elif m.type == "bind" and (root := next((r for r in self.cfg.bind_roots if policy.under(policy.norm(m.source), r)), "")):
-                self._no_link_in_share(root, policy.norm(m.source))
+            elif m.type == "bind" and policy.norm(m.source) not in policy.READONLY_HOST_FILES and not m.source.endswith("docker.sock"):
+                self._share(m.source)
         if spec.network:
             n = self.d.get(f"/networks/{seg(spec.network)}")
             if not self.reg.owns("networks", n["Id"], instance=spec.instance):
@@ -530,8 +529,13 @@ class Engine:
         rel = path[len(root):].strip("/")
         if not rel:
             return
-        list(self.pull(BUSYBOX))
-        cid, code, out = self._run_tool(BUSYBOX, ["sh", "-c", LINKS, "sh", rel], network="none", binds=[{"Type": "bind", "Source": root, "Target": "/r", "ReadOnly": True}], wait=30)
+        image = self.d.get("/containers/nexus-docker-agent/json")["Image"]  # déjà présente : aucun téléchargement à chaque contrôle
+        try:
+            cid, code, _ = self._run_tool(image, ["python", "-I", "/app/nexus_agent/dossier.py", "link", rel], network="none", binds=[{"Type": "bind", "Source": root, "Target": "/r", "ReadOnly": True}], wait=30, caps=("DAC_OVERRIDE",))
+        except DockerError as e:
+            if "does not exist" in str(e):
+                raise PolicyError(f"{root} n'existe pas sur le serveur") from e
+            raise
         self._drop_tool(cid)
         if code != 0:
             raise PolicyError(f"le dossier {path} contient un lien symbolique ou n'a pas pu être vérifié")
@@ -604,16 +608,235 @@ class Engine:
             shutil.rmtree(root)
         return {"ok": True}
 
+    # --- changement de dossier : un outil sans réseau ne voit que le dossier autorisé et les données à copier
+    def _share(self, path: str) -> str:
+        """Dossier partagé d'un chemin choisi, après les refus de la politique et la recherche de liens."""
+        p = policy.norm(path)
+        root = policy.share_root(self.cfg, p)
+        data = (self.d.get("/info").get("DockerRootDir") or "").rstrip("/")
+        if data and (policy.under(p, data) or policy.under(data, p)):
+            raise PolicyError(f"dossier interne de Docker refusé : {p}")
+        # Sans liste imposée, le dossier partagé lui-même pourrait être un lien : on part alors du volume.
+        self._no_link_in_share(root if root in self.cfg.bind_roots else "/" + p.split("/")[1], p)
+        return root
+
+    def folder_check(self, path: str, instance: str) -> dict:
+        """Ce dossier peut-il être choisi ? Dit aussi quel autre service l'utilise. Rien n'est modifié."""
+        try:
+            p = policy.norm(path)
+            policy.check_folder(self.cfg, instance, p)
+            data = (self.d.get("/info").get("DockerRootDir") or "").rstrip("/")
+            if data and (policy.under(p, data) or policy.under(data, p)):
+                raise PolicyError(f"dossier interne de Docker refusé : {p}")
+            others, users = [], set()
+            for c in self.d.get("/containers/json", all=1):
+                mine = self.reg.owns("containers", c["Id"])
+                if mine and self.reg.get("containers", c["Id"]).get("instance") == instance:
+                    continue
+                for m in c.get("Mounts") or []:
+                    s = m.get("Source", "")
+                    if m.get("Type") != "bind" or not s.startswith("/"):
+                        continue
+                    if mine:
+                        others.append((s, m.get("RW") is not False))
+                    if policy.under(s, p) or (policy.under(p, s) and s.count("/") > 1):
+                        users.add(c["Names"][0].lstrip("/"))
+            policy.check_nested([(p, True)], others)
+            return {"ok": True, "error": "", "used_by": sorted(users)}
+        except PolicyError as e:
+            return {"ok": False, "error": str(e), "used_by": []}
+
+    def folders(self, path: str) -> dict:
+        """Sous-dossiers à proposer. Les dossiers protégés n'apparaissent pas."""
+        if not path and not self.cfg.bind_free:
+            return {"path": "", "folders": self.cfg.bind_roots}
+        p = policy.norm(path) if path else ""
+        if p.count("/") > 1 or not self.cfg.bind_free:
+            root = self._share(p)
+        else:  # premiers niveaux : seulement pour descendre, jamais pour être choisis
+            root = p or "/"
+            if any(policy.under(root, d) for d in SYSTEM_DIRS):
+                raise PolicyError(f"dossier du système refusé : {p}")
+        image = self.d.get("/containers/nexus-docker-agent/json")["Image"]
+        names = self._folder_tool(image, [{"Type": "bind", "Source": root, "Target": "/r", "ReadOnly": True, "BindOptions": {"NonRecursive": True}}], "folders", p[len(root):].strip("/") if p else "")["folders"]
+
+        def shown(x: str) -> bool:
+            full = f"{p}/{x}"
+            if x[0] in ".@#" or any(policy.under(full, d) for d in (*SYSTEM_DIRS, "/tmp", "/lost+found")):
+                return False
+            if not p:
+                return True
+            try:
+                policy.share_root(self.cfg, full)
+                return True
+            except PolicyError:
+                return False
+        return {"path": p, "folders": [f"{p}/{x}" for x in names if shown(x)]}
+
+    def folder_ensure(self, instance: str, f) -> dict:
+        """Dossier choisi à l'installation : créé s'il manque, puis essayé avec le compte de l'application."""
+        self.ready()
+        target = policy.norm(f.target)
+        root = self._share(target)
+        rel = target[len(root):].strip("/")
+        image = self.d.get("/containers/nexus-docker-agent/json")["Image"]
+        binds = [{"Type": "bind", "Source": root, "Target": "/r", "ReadOnly": False}]
+        r = self._folder_tool(image, binds, "ensure", rel, str(f.uid), str(f.gid))
+        if f.write and not self._writable(image, binds, rel, f.uid, f.gid, r["made"], shared=True):
+            raise PolicyError(f"l'application (compte {f.uid}) n'a pas le droit d'écrire dans {target}. Choisissez un nouveau sous-dossier : NEXUS le créera avec les bons droits")
+        return {"created": bool(r["made"]), "empty": r["empty"]}
+
+    def _writable(self, image: str, binds: list, rel: str, uid: int, gid: int, made: list, shared: bool = False) -> bool:
+        """Essai réel. Certains NAS font hériter de droits qui bloquent : seuls les dossiers créés ici en sont débarrassés."""
+        def attempt() -> bool:
+            r = self._folder_tool(image, binds, "attempt", rel, user=f"{uid}:{gid}")
+            # Une application lancée en root passe souvent la main à un autre compte, qui doit pouvoir traverser ce dossier.
+            return r["writable"] and (uid != 0 or not shared or r["open"])
+        if not made and uid == 0:
+            return True
+        if attempt():
+            return True
+        if not made:
+            return False
+        self._folder_tool(image, binds, "strip", rel, json.dumps(made))
+        return attempt()
+
+    def _folder(self, instance: str, f, *, idle: bool = False) -> tuple[str, str, str, list]:
+        self.ready()
+        source, target = policy.norm(f.source), policy.norm(f.target)
+        root, rel = policy.check_folder(self.cfg, instance, target)
+        mine = [c for c in self.d.get("/containers/json", all=1) if self.reg.owns("containers", c["Id"], instance=instance)]
+        if not any(m.get("Type") == "bind" and m.get("Source") == source for c in mine for m in c.get("Mounts") or []) or source in policy.READONLY_HOST_FILES or source.endswith("docker.sock"):
+            raise PolicyError(f"{source} n'est pas un dossier de données de cette application")
+        if idle and (policy.under(target, source) or policy.under(source, target)):
+            raise PolicyError("le nouveau dossier et l'ancien ne peuvent pas être l'un dans l'autre")
+        if idle:
+            if any(c.get("State") == "running" for c in mine):
+                raise PolicyError("arrêtez l'application avant de copier ses données")
+            if any(policy.under(target, s) or policy.under(s, target) for s, _ in self._binds()):
+                raise PolicyError(f"{target} est déjà utilisé par une application")
+        if root == policy.app_dir(self.cfg, instance):
+            self._no_symlink(root)
+        else:
+            self._share(target)
+        binds = [{"Type": "bind", "Source": root, "Target": "/r", "ReadOnly": False}, {"Type": "bind", "Source": source, "Target": "/from", "ReadOnly": True}]
+        return rel, f"{instance}:{source}", self.d.get("/containers/nexus-docker-agent/json")["Image"], binds
+
+    def _folder_tool(self, image: str, binds: list, mode: str, *args: str, user: str = "0:0", detach=False):
+        """Compte de l'application : aucun droit. Compte root : seulement de quoi lire et rendre les fichiers à leur propriétaire."""
+        ro = mode in ("look", "folders")
+        b = [{**binds[0], "ReadOnly": ro}, *binds[1:]]
+        caps = () if mode == "attempt" else ("DAC_OVERRIDE",) if ro else ("CHOWN", "DAC_OVERRIDE", "FOWNER", "FSETID")
+        try:
+            cid, code, text = self._run_tool(image, ["python", "-I", "/app/nexus_agent/dossier.py", mode, *args], network="none", binds=b, wait=300, detach=detach, caps=caps, user=user)
+        except DockerError as e:
+            if "does not exist" in str(e):
+                raise PolicyError(f"{binds[0]['Source']} n'existe pas : créez d'abord ce dossier partagé dans les réglages de votre serveur") from e
+            raise
+        if detach:
+            return cid
+        self._drop_tool(cid)
+        return self._folder_result(code, text)
+
+    @staticmethod
+    def _folder_result(code: int, text: str) -> dict:
+        r = re.findall(r"NEXUS-DOSSIER (\{.*\})", text)
+        d = json.loads(r[-1]) if r else {}
+        if code != 0 or not r:
+            raise PolicyError(d.get("error") or "le dossier n'a pas pu être vérifié")
+        return d
+
+    def folder_look(self, instance: str, f) -> dict:
+        rel, _, image, binds = self._folder(instance, f)
+        d = self._folder_tool(image, binds, "look", rel)
+        d["writable"] = None
+        if d["exists"]:
+            d["writable"] = d["uid"] == 0 or self._folder_tool(image, binds, "attempt", rel, user=f"{d['uid']}:{d['gid']}")["writable"]
+        return d
+
+    def folder_copy(self, instance: str, f):
+        rel, who, image, binds = self._folder(instance, f, idle=True)
+        if not rel:
+            raise PolicyError("choisissez un sous-dossier, pas le dossier autorisé lui-même")
+        inside = policy.under(policy.norm(f.target), policy.app_dir(self.cfg, instance))
+        p = self._folder_tool(image, binds, "prepare", rel, who, "1" if inside else "")
+        cid = ""
+        try:
+            if not self._writable(image, binds, rel, p["uid"], p["gid"], p["made"]):
+                raise PolicyError(f"l'application (compte {p['uid']}) ne peut pas écrire dans ce dossier : indiquez un nouveau sous-dossier, NEXUS le créera avec les bons droits")
+            self.journal("copie", "données", f"{f.source} vers {f.target}", instance)
+            yield {"total": p["bytes"], "done": 0}
+            cid = self._folder_tool(image, binds, "copy", rel, who, detach=True)
+            while (st := self.d.get(f"/containers/{cid}/json")["State"]).get("Running"):
+                m = re.findall(r"NEXUS-PROGRES (\d+) (\d+)", self.d.logs(cid, tail=2))
+                yield {"done": int(m[-1][0]) if m else 0, "total": p["bytes"]}
+                time.sleep(1)
+            r = self._folder_result(st.get("ExitCode", -1), self.d.logs(cid, tail=50))
+            yield {**r, "ok": True}
+        except BaseException:
+            if cid:
+                self._drop_tool(cid)
+                cid = ""
+            self._folder_tool(image, binds, "undo", rel, who)
+            raise
+        finally:
+            if cid:
+                self._drop_tool(cid)
+
+    def folder_undo(self, instance: str, f) -> dict:
+        """Après un échec : retire la copie que NEXUS a faite. L'original n'a jamais été modifié."""
+        rel, who, image, binds = self._folder(instance, f)
+        if any(policy.under(policy.norm(f.target), s) or policy.under(s, policy.norm(f.target)) for s, _ in self._binds()):
+            raise PolicyError("ce dossier est utilisé par une application")
+        return self._folder_tool(image, binds, "undo", rel, who)
+
+    def folder_finish(self, instance: str, f) -> dict:
+        """Déplacement réussi : la marque de copie est retirée. L'application utilise déjà le nouveau dossier."""
+        self.ready()
+        target = policy.norm(f.target)
+        root, rel = policy.check_folder(self.cfg, instance, target)
+        mine = [m for c in self.d.get("/containers/json", all=1) if self.reg.owns("containers", c["Id"], instance=instance) for m in c.get("Mounts") or []]
+        if not any(m.get("Type") == "bind" and m.get("Source") == target for m in mine):
+            raise PolicyError("cette application n'utilise pas ce dossier")
+        image = self.d.get("/containers/nexus-docker-agent/json")["Image"]
+        binds = [{"Type": "bind", "Source": root, "Target": "/r", "ReadOnly": False}, {"Type": "bind", "Source": target, "Target": "/from", "ReadOnly": True}]
+        return self._folder_tool(image, binds, "finish", rel, f"{instance}:{policy.norm(f.source)}")
+
+    def folder_aside(self, instance: str, f) -> dict:
+        """Avant une restauration dans un dossier choisi : son contenu est mis de côté, jamais effacé."""
+        self.ready()
+        target = policy.norm(f.target)
+        root, rel = policy.check_folder(self.cfg, instance, target)
+        every = self.d.get("/containers/json", all=1)
+        users = [c for c in every if any(m.get("Type") == "bind" and (policy.under(m.get("Source", ""), target) or policy.under(target, m.get("Source", ""))) for m in c.get("Mounts") or [])]
+        if not rel or not any(m.get("Source") == target for c in users for m in c.get("Mounts") or []) or any(not self.reg.owns("containers", c["Id"], instance=instance) for c in users):
+            raise PolicyError(f"{target} n'appartient pas à cette seule application")
+        if any(c.get("State") == "running" for c in users):
+            raise PolicyError("arrêtez l'application avant de restaurer ses données")
+        image = self.d.get("/containers/nexus-docker-agent/json")["Image"]
+        binds = [{"Type": "bind", "Source": root, "Target": "/r", "ReadOnly": False}, {"Type": "bind", "Source": root, "Target": "/from", "ReadOnly": True}]
+        r = self._folder_tool(image, binds, "aside", rel)
+        self.journal("mis de côté", "données", target, instance)
+        return {"aside": f"{root}/{r['aside']}" if r["aside"] else ""}
+
     # --- sauvegarde : archives des points de montage d'une application gérée
     def _data_mount(self, cid: str, path: str) -> tuple[str, dict]:
         full, c = self._target(cid, "can_remove")
         path = policy.norm(path)
         inst = self.reg.get("containers", full)["instance"]
         for m in c.get("Mounts") or []:
-            own = m.get("Type") == "volume" or policy.under(m.get("Source", ""), policy.app_dir(self.cfg, inst))
+            src = m.get("Source", "")
+            # Un sous-dossier autorisé, déjà confié à cette application, peut porter ses données : jamais le dossier autorisé entier.
+            own = m.get("Type") == "volume" or policy.under(src, policy.app_dir(self.cfg, inst)) or (src.startswith("/") and self._shared_sub(src))
             if m.get("Destination") == path and own:
                 return full, m
         raise PolicyError(f"{path} n'est pas un point de montage de données de cette application")
+
+    def _shared_sub(self, src: str) -> bool:
+        try:
+            return policy.share_root(self.cfg, src) != src
+        except PolicyError:
+            return False
 
     def export_mount(self, cid: str, path: str):
         full, _ = self._data_mount(cid, path)
@@ -683,11 +906,11 @@ class Engine:
         return {"ok": True}
 
     # --- outils à commande fixe -------------------------------------------
-    def _run_tool(self, image: str, cmd: list[str], *, network: str = "bridge", name: str = "", binds=None, wait: float = 60, detach=False) -> tuple[str, int, str]:
+    def _run_tool(self, image: str, cmd: list[str], *, network: str = "bridge", name: str = "", binds=None, wait: float = 60, detach=False, caps=(), user: str = "") -> tuple[str, int, str]:
         name = name or f"nexus-tool-{secrets.token_hex(4)}"
         r = self._create("containers", "/containers/create", {
-            "Image": image, "Cmd": cmd,
-            "HostConfig": {"NetworkMode": network, "Mounts": binds or [], "CapDrop": ["ALL"], "SecurityOpt": ["no-new-privileges:true"], "Memory": 1 << 30, "PidsLimit": 512}}, {"instance": "nexus-tools", "name": name}, {"name": name})
+            "Image": image, "Cmd": cmd, **({"User": user} if user else {}),
+            "HostConfig": {"NetworkMode": network, "Mounts": binds or [], "CapDrop": ["ALL"], "CapAdd": list(caps), "SecurityOpt": ["no-new-privileges:true"], "Memory": 1 << 30, "PidsLimit": 512}}, {"instance": "nexus-tools", "name": name}, {"name": name})
         cid = r["Id"]
         try:
             self.d.call("POST", f"/containers/{cid}/start")

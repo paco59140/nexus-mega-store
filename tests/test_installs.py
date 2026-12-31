@@ -163,6 +163,7 @@ def test_custom_path(make_env):
     t = env.load("Web", SIMPLE)
     for bad in ("/etc", "/volume3/media/../docker", "/volume3/mediax"):
         assert not env.c.post("/api/installs/plan", json={"template_id": t, "values": V, "paths": {"web:/data": bad}}).json()["ok"]
+    env.docker.dossier["ensure"] = {"made": [], "empty": False}  # dossier personnel déjà rempli : hors des sauvegardes
     assert env.install(t, "web", paths={"web:/data": "/volume3/media/docs"})["status"] == "done"
     assert any(m["Source"] == "/volume3/media/docs" for m in env.docker.find("nexus-web-web")["Mounts"])
     b = env.run(env.c.post("/api/installs/web/backup"))["result"]["backup"]

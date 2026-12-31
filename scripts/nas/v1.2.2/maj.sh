@@ -1,6 +1,6 @@
 #!/bin/sh
-# Passage de NEXUS V1.1.1 à V1.2.1 sur le NAS. À lancer avec sudo, depuis le dossier de NEXUS : sudo sh maj-1.2.1/maj.sh
-#   (rien)               contrôle, demande un accord, sauvegarde, met à jour, vérifie ; revient seul à la V1.1.1 en cas d'échec
+# Passage de NEXUS V1.2.1 à V1.2.2 sur le NAS. À lancer avec sudo, depuis le dossier de NEXUS : sudo sh maj-1.2.2/maj.sh
+#   (rien)               contrôle, demande un accord, sauvegarde, met à jour, vérifie ; revient seul à la V1.2.1 en cas d'échec
 #   --controle           précontrôle seulement, sans rien modifier
 #   --reprendre          après une coupure : annule proprement ce qui était inachevé
 #   --etat               affiche l'état et le journal
@@ -14,7 +14,7 @@ stop() { echo "ARRÊT : $* Rien n'a été modifié." >&2; exit 1; }
 echo "Contrôle des fichiers reçus"
 ( cd "$M" && sha256sum -c --quiet SHA256SUMS ) || stop "un fichier est abîmé ou manquant."
 T=$(mktemp -d); trap 'rm -r "$T"' EXIT
-# Les scripts viennent du paquet vérifié : ceux de la V1.1.1 ne savent pas lire ce format.
+# Les scripts viennent du paquet vérifié : ceux de la V1.2.1 ne savent pas lire ce format.
 python3 -I - "$M/programme.zip" "$T" <<'P' || stop "le programme du paquet est illisible."
 import os, sys, zipfile
 z = zipfile.ZipFile(sys.argv[1])
@@ -33,8 +33,8 @@ case "$A" in
   *) stop "option inconnue : $A." ;;
 esac
 echo "Précontrôle"
-V=$(version); [ "$V" = 1.1.1 ] || stop "la V1.1.1 devrait répondre, réponse obtenue : « ${V:-aucune} »."
-echo "  OK     la V1.1.1 répond"
+V=$(version); [ "$V" = 1.2.1 ] || stop "la V1.2.1 devrait répondre, réponse obtenue : « ${V:-aucune} »."
+echo "  OK     la V1.2.1 répond"
 G=$(df -Pk "$R" | awk 'NR==2 {print int($4/1048576)}'); [ "$G" -ge 5 ] || stop "moins de 5 Go libres."
 echo "  OK     $G Go libres"
 N=$(docker exec nexus-backend python -c "import sqlite3; print(sqlite3.connect('file:/data/nexus.db?mode=ro', uri=True).execute(\"SELECT COUNT(*) FROM tasks WHERE status IN('queued','running')\").fetchone()[0])") || stop "la base de NEXUS ne se lit pas."

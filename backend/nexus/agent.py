@@ -49,6 +49,18 @@ class Agent:
         except httpx.HTTPError as e:
             raise AgentError(503, f"téléchargement interrompu ({type(e).__name__})", "unreachable") from e
 
+    def copy_folder(self, inst: str, body: dict) -> Iterator[dict]:
+        try:
+            with self.http.stream("POST", f"/v1/apps/{quote(inst)}/folder/copy", json=body, timeout=httpx.Timeout(10, read=1800)) as r:
+                self._check(r)
+                for line in r.iter_lines():
+                    ev = json.loads(line)
+                    if ev.get("error"):
+                        raise AgentError(502, ev["error"], "folder")
+                    yield ev
+        except httpx.HTTPError as e:
+            raise AgentError(503, f"copie interrompue ({type(e).__name__})", "unreachable") from e
+
     def export(self, cid: str, path: str) -> Iterator[bytes]:
         try:
             with self.http.stream("GET", f"/v1/containers/{quote(cid)}/data", params={"path": path}, timeout=httpx.Timeout(10, read=1800)) as r:

@@ -4,6 +4,7 @@ import { Link, useLocation, useParams, useSearchParams } from "react-router-dom"
 import { api, get, useApi, type Any } from "../api";
 import { bytes, date, t } from "../prefs";
 import { Btn, Card, Field, Load, Logo, Meter, Note, Page, Risk, Tabs, TaskView, Tag, Trust, useCan, useStatus } from "../ui";
+import { Paths } from "./Folders";
 
 const GRANT: Record<string, string> = { host_network: "Autoriser le réseau du serveur (Host)", devices: "Autoriser l'accès aux périphériques", capabilities: "Autoriser les capacités Linux sensibles", docker_socket: "Autoriser l'accès au socket Docker", privileged: "Autoriser le mode privilégié", security_opt: "Autoriser la modification des protections", registry: "Autoriser un registre d'images inhabituel" };
 const INTERNET: Record<string, string> = { none: "Aucun accès", https: "HTTPS seulement (443)", web: "HTTP et HTTPS (80 et 443)" };
@@ -44,7 +45,7 @@ export function Install() {
     const must = m.variables.filter((v: Any) => v.required && v.type !== "secret" && !v.default), vars = expert ? m.variables : must;
     const level = (n: number): string => { if (n >= RUN_) return !task ? "" : n === RUN_ ? (end ? (end.status === "done" ? "ok" : "error") : "") : n === CHECK ? (inst ? (inst.verified ? "ok" : "warn") : "") : inst ? "ok" : ""; if (!plan) return ""; if (n === RECAP) return plan.ok ? "ok" : "error"; if (n === CONFIRM) return task ? "ok" : ""; return at(n).reduce((w, c) => (ORDER.indexOf(c.level) > ORDER.indexOf(w) ? c.level : w), "ok"); };
     // En mode simple, seules les étapes qui demandent une décision sont présentées ; les autres sont contrôlées et restent consultables.
-    const asks = (n: number) => expert || n === 0 || n >= RECAP || ["warn", "error"].includes(level(n)) || (n === 6 && must.length > 0) || (n === 7 && grants.length > 0);
+    const asks = (n: number) => expert || n === 0 || (n === 5 && can("admin") && plan?.mounts.some((x: Any) => x.customizable)) || n >= RECAP || ["warn", "error"].includes(level(n)) || (n === 6 && must.length > 0) || (n === 7 && grants.length > 0);
     const next = () => { let n = step + 1; while (n < RECAP && !asks(n)) n++; return n; }, prev = () => { let n = step - 1; while (n > 0 && !asks(n)) n--; return Math.max(0, n); };
     const bad = checks.filter((c) => c.level === "error"), open = (n: number) => (task ? n === step || (n === RUN_) || (!!inst && n > RUN_) : n < CONFIRM || (n === CONFIRM && !sim && plan?.ok && !busy));
     const panes: Record<number, () => Any> = {
@@ -59,7 +60,7 @@ export function Install() {
           <Field label={t("Autres ports nécessaires")} help={t("Séparés par des virgules. Exemple : 11434 pour Ollama sur votre réseau.")}><input disabled={o.internet === "none"} defaultValue={o.internet_ports.join(", ")} inputMode="numeric" onBlur={(e) => set({ ...o, internet_ports: e.target.value.split(/[ ,;]+/).map(Number).filter((x) => x > 0 && x < 65536) })} /></Field></div></>}</>,
       5: () => <><Checks l={at(5)} />{plan?.checks.some((c: Any) => c.code === "data") && <label className="check"><input type="checkbox" checked={o.reuse_data} onChange={(e) => set({ ...o, reuse_data: e.target.checked })} /><span>{t("Réutiliser les données existantes de cette application")}</span></label>}
         {plan?.mounts.length > 0 && <dl><dt>{t("Dossiers utilisés")}</dt><dd>{[...new Set<string>(plan.mounts.map((x: Any) => x.source))].map((x) => <div key={x}><code>{x}</code></div>)}</dd></dl>}
-        {plan?.mounts.some((x: Any) => x.customizable) && expert && (can("admin") ? <Paths plan={plan} o={o} put={put} /> : <p className="muted">{t("Seul un administrateur peut choisir un dossier du serveur.")}</p>)}</>,
+        {plan?.mounts.some((x: Any) => x.customizable) && (can("admin") ? <Paths plan={plan} o={o} put={put} /> : <p className="muted">{t("Seul un administrateur peut choisir un dossier du serveur.")}</p>)}</>,
       6: () => <><Checks l={at(6)} />{vars.length ? <div className="form">{vars.map((v: Any) => <Var key={v.name} v={v} value={o.values[v.name]} set={(x) => put("values", v.name, x)} />)}</div> : <p className="muted">{t("Rien à fournir. Les mots de passe sont générés et gardés chiffrés.")}</p>}</>,
       7: () => <><Checks l={at(7)} />{plan && <Risk level={plan.risk.level} />}{tp.risk.findings.length > 0 && <ul className="plain">{tp.risk.findings.map((f: Any, i: number) => <li key={i}><Risk level={f.level} /><span>{f.text} <small>{f.service}</small></span></li>)}</ul>}
         {grants.length > 0 && <><p>{t("Cette application demande des droits étendus sur le serveur. N'acceptez que si vous faites confiance à son éditeur.")}</p>{can("admin") ? grants.map((g: string) => <label key={g} className="check"><input type="checkbox" checked={o.grants.includes(g)} onChange={(e) => set({ ...o, grants: e.target.checked ? [...o.grants, g] : o.grants.filter((x: string) => x !== g) })} /><span>{t(GRANT[g])}</span></label>) : <p className="muted">{t("Un administrateur doit donner ces autorisations.")}</p>}</>}</>,
@@ -95,9 +96,4 @@ function Var({ v, value, set }: { v: Any; value: string | undefined; set: (x: st
   return <Field label={label + (v.required ? " *" : "")} help={v.type === "secret" ? t("Vide : généré automatiquement.") : v.description || (label !== v.name ? v.name : undefined)}>
     {v.options?.length ? <select value={value ?? v.default} onChange={(e) => set(e.target.value)}>{!v.options.includes(value ?? v.default) && <option value={value ?? v.default}>{value ?? v.default}</option>}{v.options.map((x: string) => <option key={x}>{x}</option>)}</select>
       : <input type={sec ? "password" : v.type === "number" ? "number" : "text"} autoComplete={sec ? "new-password" : "off"} value={value ?? (sec ? "" : v.default)} onChange={(e) => set(e.target.value)} />}</Field>;
-}
-
-function Paths({ plan, o, put }: { plan: Any; o: Any; put: (k: string, key: string, v: string) => void }) {
-  const s = useApi("/settings"), roots = s.data?.agent?.bind_roots ?? [];
-  return <><p className="muted">{roots.length ? t("Dossiers autorisés : {r}", { r: roots.join(", ") }) : t("Aucun dossier du serveur n'est autorisé pour l'instant. Ajoutez-le dans NEXUS_AGENT_BIND_ROOTS.")}</p><div className="form">{plan.mounts.filter((x: Any) => x.customizable).map((x: Any) => <Field key={x.key} label={x.key} help={x.user_path ? t("Le modèle prévoit ici vos fichiers personnels ({p}).", { p: x.user_path }) : undefined}><input disabled={!roots.length} value={o.paths[x.key] ?? ""} placeholder={x.source} spellCheck={false} onChange={(e) => put("paths", x.key, e.target.value)} /></Field>)}</div></>;
 }

@@ -8,7 +8,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from .config import AgentConfig
 from .docker import Docker, DockerError
 from .engine import Engine
-from .models import INSTANCE, Adopt, ContainerCreate, FlowPlan, ImageRef, Links, NetworkCreate, PrepareDirs, Probe, Rename, VolumeCreate
+from .models import INSTANCE, Adopt, ContainerCreate, FlowPlan, Folder, FolderPath, ImageRef, Links, NetworkCreate, PrepareDirs, Probe, Rename, VolumeCreate
 from .policy import PolicyError, check_registry
 from pydantic import BaseModel
 import re
@@ -167,6 +167,34 @@ def create_app(cfg: AgentConfig, engine: Engine | None = None) -> FastAPI:
     @app.delete("/v1/apps/{instance}/data", dependencies=v1)
     def purge(instance: str, path: str = ""):
         return e.purge_data(inst(instance), path)
+
+    @app.post("/v1/folders", dependencies=v1)
+    def folders(body: FolderPath):
+        return e.folders(body.path)
+
+    @app.post("/v1/folders/check", dependencies=v1)
+    def folder_check(body: FolderPath):
+        return e.folder_check(body.path, inst(body.instance or "nouvelle"))
+
+    @app.post("/v1/apps/{instance}/folder/{action}", dependencies=v1)
+    def folder(instance: str, action: str, body: Folder):
+        if action in ("look", "undo", "finish", "aside", "ensure"):
+            return getattr(e, f"folder_{action}")(inst(instance), body)
+        if action != "copy":
+            raise HTTPException(422, "action inconnue")
+        steps = e.folder_copy(inst(instance), body)
+        first = next(steps)  # un refus répond avant le début du flux
+
+        def gen():
+            try:
+                yield json.dumps(first) + "\n"
+                for ev in steps:
+                    yield json.dumps(ev) + "\n"
+            except (DockerError, PolicyError) as exc:
+                yield json.dumps({"error": str(exc)}) + "\n"
+            finally:
+                steps.close()
+        return StreamingResponse(gen(), media_type="application/x-ndjson")
 
     @app.post("/v1/adopt", dependencies=v1)
     def adopt(body: Adopt):

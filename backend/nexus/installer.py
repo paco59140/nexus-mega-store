@@ -90,22 +90,28 @@ class Installer:
                 elif str(ev.get("status", "")).startswith(("Status:", "Digest:")):
                     t.log(ev["status"])
 
-    def prepare_dirs(self, t: Task, plan: dict) -> None:
+    def prepare_dirs(self, t: Task, plan: dict, new: bool = False) -> None:
         inst, by_owner = plan["instance"], {}
         spec = {s["service"]: s for s in plan["services"]}
-        for d in plan["dirs"]:
-            s = spec[d["service"]]
+
+        def owner(s: dict) -> tuple[int, int]:
             u, _, g = s["user"].partition(":")
             if u.isdigit():
-                own = (int(u), int(g) if g.isdigit() else int(u))
-            elif s["environment"].get("PUID", "").isdigit():
-                own = (int(s["environment"]["PUID"]), int(s["environment"].get("PGID") or 0) if str(s["environment"].get("PGID") or 0).isdigit() else 0)
-            else:
-                o = self.agent.call("POST", "/v1/images/owner", {"image": s["image"]})
-                if o["uid"] is None:
-                    t.log(f"Utilisateur de l'image {s['image']} indéterminé : dossiers créés pour l'utilisateur 0", "warn")
-                own = (o["uid"] or 0, o["gid"] or 0)
-            by_owner.setdefault(own, []).append(d["path"])
+                return int(u), int(g) if g.isdigit() else int(u)
+            if s["environment"].get("PUID", "").isdigit():
+                return int(s["environment"]["PUID"]), int(s["environment"].get("PGID") or 0) if str(s["environment"].get("PGID") or 0).isdigit() else 0
+            o = self.agent.call("POST", "/v1/images/owner", {"image": s["image"]})
+            if o["uid"] is None:
+                t.log(f"Utilisateur de l'image {s['image']} indéterminé : dossiers créés pour l'utilisateur 0", "warn")
+            return o["uid"] or 0, o["gid"] or 0
+        for d in plan["dirs"]:
+            by_owner.setdefault(owner(spec[d["service"]]), []).append(d["path"])
+        for d in plan.get("shared") or []:
+            uid, gid = owner(spec[d["service"]])
+            r = self.agent.call("POST", f"/v1/apps/{inst}/folder/ensure", {"target": d["path"], "uid": uid, "gid": gid, "write": not d["read_only"]}, timeout=330)
+            t.log(f"Dossier choisi {'créé' if r['created'] else 'trouvé'} : {d['path']}")
+            if new and r["empty"] and not d["personal"]:  # vide au départ : ce sont les données de l'application, donc sauvegardées
+                plan["options"]["saved_paths"] = sorted({*plan["options"]["saved_paths"], d["key"]})
         for (uid, gid), dirs in by_owner.items():
             self.agent.call("POST", f"/v1/apps/{inst}/prepare", {"directories": sorted(set(dirs)), "files": [], "uid": uid, "gid": gid})
             t.log(f"{len(set(dirs))} dossier(s) prêt(s), propriétaire {uid}:{gid}")
@@ -341,7 +347,7 @@ class Installer:
                     t.log(f"Volume existant réutilisé : {v}")
             if empty and (plan["dirs"] or plan["files"]):
                 rec("data", inst)
-            self.prepare_dirs(t, plan)
+            self.prepare_dirs(t, plan, True)
             t.step(6, STEPS, "Création et démarrage des conteneurs")
             self.create_and_start(t, plan, lambda kind, name, make: self._create(inst, kind, name, make), before_start)
             t.step(7, STEPS, "Vérification de l'état de santé")
@@ -465,6 +471,8 @@ class Installer:
                     self.agent.call("DELETE", f"/v1/volumes/{quote(v['name'])}")
                     t.log(f"Volume supprimé : {v['name']}")
             self.agent.call("DELETE", f"/v1/apps/{inst}/data")
+            for p in sorted(set(plan["options"]["paths"].values())):
+                t.log(f"Dossier choisi par vous, conservé : {p}")
             self.db.run("DELETE FROM installs WHERE id=?", (inst,))
         else:
             self._status(inst, "removed")

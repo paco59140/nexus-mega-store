@@ -20,6 +20,7 @@ from .coffre import Coffre
 from .compose import ComposeError
 from .config import Config
 from .db import DB
+from .dossiers import Dossiers
 from .guard import Guard
 from .installer import InstallError, Installer
 from .monitor import Monitor
@@ -45,6 +46,7 @@ class Services:
     planner: Planner
     installer: Installer
     backups: Backups
+    dossiers: Dossiers
     coffre: Coffre
     updates: Updates
     monitor: Monitor
@@ -127,7 +129,7 @@ def make_services(cfg: Config, agent: Agent | None = None) -> Services:
             if db.val("SELECT 1 FROM installs WHERE status='running' LIMIT 1"):
                 tasks.submit("update-check", "Recherche de mises à jour", lambda t: check_all(s, t), user="planificateur", lane="background")
     monitor = Monitor(db, agent, installer, tick)
-    s = Services(cfg, db, agent, auth, tasks, catalog, guard, planner, installer, backups, coffre, updates, monitor, Assistant(cfg, db, catalog, agent))
+    s = Services(cfg, db, agent, auth, tasks, catalog, guard, planner, installer, backups, Dossiers(cfg, db, agent, installer, backups), coffre, updates, monitor, Assistant(cfg, db, catalog, agent))
     s.shield = Shield(s)
     return s
 
@@ -204,6 +206,7 @@ def create_app(cfg: Config, services: Services | None = None, background: bool =
                 s.installer.recover(t.log)
                 s.updates.recover(t)
                 s.backups.recover(t)
+                s.dossiers.recover(t)
                 s.installer.sync_network(t.log)
                 heavy(s, "refresh_states", t=t)
                 if n := lab.load(s.db, s.catalog):
